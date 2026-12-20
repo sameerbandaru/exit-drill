@@ -5,6 +5,7 @@ import { DemoApi, type CaptureResultStatus, type ManifestEntry, type RemoteCheck
 import { alterOneByte, formatUsd, PRESET_AMOUNTS, sha256, type AttachmentId, type Fixture, type RefStatus } from './fixture'
 import { buildReader } from './reader'
 import { mountPrivateInspector } from './private-inspector'
+import { logInfo } from './sentry'
 
 type Stage = 'start' | 'inbox' | 'exported' | 'cut' | 'rescued' | 'cut2'
 type WorkspaceView = 'inbox' | 'conversation' | 'evidence'
@@ -778,6 +779,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       stage = 'inbox'
       selectedTicket = 4821; selectedRef = null; workspaceView = 'conversation'; leaveBehind = false; alterA = false; ticketQuery = ''
       lastArtifact = null; remoteCheck = null; exportSummary = null
+      logInfo('rehearsal_started', { amountCents: cents, caseId: creds.runId })
     } catch (e) {
       message = e instanceof Error ? 'Could not start the rehearsal. ' + e.message : 'Could not start the rehearsal.'
     } finally { busy = false; activity = ''; await render() }
@@ -806,6 +808,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     try {
       const result = await api.cut(creds)
       creds.revision = result.revision
+      logInfo('source_access_cut', { caseId: creds.runId, revision: result.revision })
       // A cut clears remote previews only; copies already rescued into the
       // archive stay readable. On the first cut there are no rescued copies yet.
       if (stage !== 'rescued') {
@@ -930,6 +933,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       lastArtifact = { revision: creds.revision, digest: reader.digest, filename: reader.filename }
       remoteCheck = null
+      logInfo('archive_downloaded', { caseId: creds.runId, digest: reader.digest })
       message = `Downloaded ${reader.filename}. Review the final verdict above.`
       try {
         await api.saveArtifact(creds, creds.revision, reader.digest, reader.html)

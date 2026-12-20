@@ -7,7 +7,7 @@ const http = httpRouter();
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "content-type",
+  "access-control-allow-headers": "content-type, sentry-trace, baggage",
   "cache-control": "no-store, no-cache, must-revalidate",
   pragma: "no-cache",
 };

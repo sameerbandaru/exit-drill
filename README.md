@@ -82,6 +82,10 @@ npm run test:offline
 - Unsupported records, malformed lines, and omitted comments are counted and shown. Malformed or empty input is reported as an error, never as zero missing files.
 - Nothing is uploaded. The downloadable JSON report contains filenames and hashes, so keep it private.
 
+## Monitoring
+
+`src/sentry.ts` initializes Sentry when `VITE_SENTRY_DSN` is set, capturing browser errors, tracing, logs, and Session Replay. Production builds upload hidden source maps for release `exit-drill@1.0.0` when `SENTRY_AUTH_TOKEN` is set (`SENTRY_ORG=sk-ux`, `SENTRY_PROJECT=exit-drill` defaults in `vite.config.ts`). Convex HTTP CORS allows the `sentry-trace` and `baggage` headers used for trace propagation.
+
 ## Tests and scripts
 
 - `npm test` — Vitest unit and Convex-function tests (including `convex-test` HTTP routes)

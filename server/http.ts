@@ -36,7 +36,7 @@ export function createSourceServer(store = new SourceStore()) {
       if (req.method === 'OPTIONS') {
         return send(res, 204, {
           'access-control-allow-methods': 'GET, POST, OPTIONS',
-          'access-control-allow-headers': 'content-type',
+          'access-control-allow-headers': 'content-type, sentry-trace, baggage',
         }, '')
       }
 
