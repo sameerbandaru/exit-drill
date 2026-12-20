@@ -10,3 +10,5 @@ ENTRY-DRAFT.md
 
 artifacts/
 scripts/make-reader.mjs
+
+server/http.mjs
