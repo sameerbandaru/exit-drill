@@ -20,6 +20,8 @@ export type ExportReference = {
   filename: string
   /** Absolute path on this source, or null when the file has no source copy. */
   url: string | null
+  /** Text of a copy that travelled with the export, or null for a remote-only reference. */
+  local: string | null
 }
 
 export type TicketExport = {
@@ -86,6 +88,7 @@ export class SourceStore {
             attachmentId: id,
             filename: a.filename,
             url: a.source ? `${baseUrl}/api/runs/${run.runId}/attachments/${id}?token=${run.token}` : null,
+            local: a.local ? new TextDecoder().decode(a.local) : null,
           }
         }),
       })),
@@ -140,6 +143,18 @@ export class SourceStore {
       out[a.id] = a.baseline
     }
     return out
+  }
+
+  /** Public manifest: filenames and baselines only, never bytes. */
+  manifest(runId: string): { attachmentId: AttachmentId; filename: string; baseline: string | null; hasSource: boolean }[] | null {
+    const run = this.runs.get(runId)
+    if (!run) return null
+    return Object.values(run.fixture.attachments).map(a => ({
+      attachmentId: a.id,
+      filename: a.filename,
+      baseline: a.baseline,
+      hasSource: a.source != null,
+    }))
   }
 
   /** Verify captured bytes against the source's own baseline. */

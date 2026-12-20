@@ -10,7 +10,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { SourceStore } from './source'
 
 function send(res: ServerResponse, status: number, headers: Record<string, string>, body: Uint8Array | string) {
-  res.writeHead(status, headers)
+  // The demo page is served from a different port during development.
+  res.writeHead(status, { 'access-control-allow-origin': '*', ...headers })
   res.end(body)
 }
 
@@ -32,6 +33,13 @@ export function createSourceServer(store = new SourceStore()) {
     const parts = url.pathname.split('/').filter(Boolean)
 
     try {
+      if (req.method === 'OPTIONS') {
+        return send(res, 204, {
+          'access-control-allow-methods': 'GET, POST, OPTIONS',
+          'access-control-allow-headers': 'content-type',
+        }, '')
+      }
+
       if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts.length === 2) {
         const body = await readJson(req)
         const amount = Number(body.amountCents)
@@ -50,6 +58,13 @@ export function createSourceServer(store = new SourceStore()) {
         const base = `http://${req.headers.host ?? url.host}`
         const exp = store.exportFor(runId, base)
         return send(res, 200, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify(exp))
+      }
+
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'manifest') {
+        const run = store.get(parts[2]!)
+        if (!run) return send(res, 404, { 'content-type': 'application/json' }, JSON.stringify({ error: 'No such run' }))
+        if (token !== run.token) return send(res, 403, { 'content-type': 'application/json' }, JSON.stringify({ error: 'Bad token' }))
+        return send(res, 200, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify(store.manifest(parts[2]!)))
       }
 
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'attachments' && parts[4]) {
