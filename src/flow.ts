@@ -25,31 +25,67 @@ const STATUS_HELP: Record<RefStatus, string> = {
   'link-only': 'The export holds a remote reference, not a saved copy.',
 }
 
-const STAGE_COPY: Record<Exclude<Stage, 'start'>, { step: number; title: string; help: string }> = {
+const STATUS_IMPACT: Record<RefStatus, string> = {
+  matched: 'Why it matters: these bytes can be verified against the earlier export.',
+  differs: 'Why it matters: investigate the changed bytes instead of treating this as the original file.',
+  missing: 'Why it matters: this evidence cannot be recovered from the archive.',
+  unverified: 'Why it matters: a trusted historical fingerprint is still needed to detect future changes.',
+  'link-only': 'Why it matters: cutting source access will break this reference unless a copy is saved.',
+}
+
+const STAGE_COPY: Record<Exclude<Stage, 'start'>, {
+  step: number
+  title: string
+  help: string
+  noticeTitle: string
+  notice: string
+  next: string
+  tone: 'neutral' | 'warning' | 'failure' | 'success'
+}> = {
   inbox: {
     step: 1,
-    title: 'Export the tickets',
+    title: 'Step 1 — Export the tickets',
     help: 'Export saves ticket text and remote references. The agreement itself is still only a link.',
+    noticeTitle: 'What to notice',
+    notice: 'A successful export does not mean every attachment is saved. On #4821, refund-agreement.txt will still be “Link only.”',
+    next: 'Export the tickets, then open #4821’s agreement and inspect its source status.',
+    tone: 'neutral',
   },
   exported: {
     step: 2,
-    title: 'Cut access to the demo source',
-    help: 'The help desk goes offline. Watch what survives in the export.',
+    title: 'Step 2 — Cut access to the old help desk',
+    help: 'Switch off the demo source and watch what survives in the export.',
+    noticeTitle: 'Export result',
+    notice: 'The export contains the conversation and attachment references, but the signed agreement itself remains on the source.',
+    next: 'Cut access. The conversation should stay readable; the agreement link should fail.',
+    tone: 'warning',
   },
   cut: {
     step: 3,
-    title: 'Rehearse with linked files saved',
-    help: 'Start a fresh run with access restored, then choose Save linked files.',
+    title: 'Step 3 — Rehearse again and save linked files',
+    help: 'The old help desk is offline. Restore access with a fresh rehearsal, then save the linked files before cutting it again.',
+    noticeTitle: 'First cut result — the key lesson',
+    notice: 'Ticket text survived because it was included in the export. The agreement failed because only its remote URL was included. Select it on #4821 to inspect the failure.',
+    next: 'Rehearse again, then choose Save linked files while access is available.',
+    tone: 'failure',
   },
   rescued: {
     step: 3,
-    title: 'Cut access again, then download the archive',
-    help: 'The rescued copy should survive the second cut. Then download the portable reader.',
+    title: 'Step 3 — Save linked files, then cut access again',
+    help: 'The app fetched linked files while access was available and compared their bytes with the manifest.',
+    noticeTitle: 'Rescue result',
+    notice: 'Saved copies can now survive without the source. Missing files still need another source; unverified files need a trusted historical fingerprint.',
+    next: 'Cut access again. The rescued copies should survive this time.',
+    tone: 'warning',
   },
   cut2: {
     step: 4,
-    title: 'Download and verify offline',
-    help: 'Download the archive, open it with Wi-Fi off, or run the fresh browser offline check.',
+    title: 'Step 4 — Download and verify the offline archive',
+    help: 'The rescued copies survived the second cut. Download the portable reader and verify it offline.',
+    noticeTitle: 'Second cut result',
+    notice: 'Recovered bytes are stored in the archive, not served by the old help desk. Open the archive with Wi-Fi off, or run the fresh browser offline check.',
+    next: 'Download the archive to see the final verdict, then verify it offline.',
+    tone: 'success',
   },
 }
 
@@ -107,6 +143,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   let statuses = new Map<AttachmentId, RefStatus>()
   let lastArtifact: { revision: number; digest: string; filename: string } | null = null
   let remoteCheck: RemoteCheck | null = null
+  let exportSummary: ReturnType<typeof counts> | null = null
 
   function baselineOf(id: AttachmentId): string | null {
     return manifest.find(m => m.attachmentId === id)?.baseline ?? null
@@ -159,6 +196,19 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     }
   }
 
+  function stageOutcome(stage: Exclude<Stage, 'start'>, c: ReturnType<typeof counts>): string {
+    if (stage === 'inbox') return 'The conversation is readable now, but the archive has not been tested without its source.'
+    if (stage === 'exported') return 'Ticket text is saved. The agreement is still only a link.'
+    if (stage === 'cut') return 'The conversation survived. The agreement link failed.'
+    if (stage === 'rescued') return `${c.matched} of ${c.uniqueAttachments} unique files now match the manifest. ${c.missing} missing · ${c.unverified} unverified · ${c.differs} differs.`
+    return `The rescued copies survived the second cut. The original agreement link is still dead. Result: ${c.matched} matched, ${c.missing} missing, ${c.unverified} unverified, ${c.differs} differs.`
+  }
+
+  async function rememberExportSummary() {
+    await recomputeStatuses()
+    exportSummary = { ...counts() }
+  }
+
   function header(showCase: boolean): HTMLElement {
     const head = el('header', 'app-header')
     const brand = el('div', 'brand')
@@ -183,9 +233,9 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     main.setAttribute('aria-busy', String(busy))
     const intro = el('section', 'start-intro')
     intro.append(
-      el('p', 'eyebrow', 'New rehearsal · Refund dispute'),
-      el('h1', undefined, 'Prepare a portable support archive'),
-      el('p', 'lede', 'Open a fictional support inbox, export its tickets, and verify what remains after source access is cut.'),
+      el('p', 'eyebrow', 'For support leads · Fictional Zendesk exit'),
+      el('h1', undefined, 'Can you still open a refund agreement after you cancel Zendesk?'),
+      el('p', 'lede', 'Ticket #4821 is a customer refund dispute. Export the fictional inbox, cut access to the old help desk, and see whether the conversation and signed agreement survive. Then rescue linked files and verify the archive offline.'),
     )
     main.append(intro)
     if (busy && activity) {
@@ -226,25 +276,27 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     layout.append(panel)
 
     const guide = el('section', 'drill-guide')
-    guide.append(el('p', 'eyebrow', 'Runbook'), el('h2', undefined, 'Four-step verification'))
+    guide.append(el('p', 'eyebrow', 'The 60-second experiment'), el('h2', undefined, 'What you’ll do'))
     const steps = el('ol', 'drill-steps')
     for (const [title, body] of [
-      ['Export tickets', 'Save conversations and remote attachment references.'],
-      ['Cut access', 'See which evidence becomes unavailable with the source.'],
-      ['Rescue linked files', 'Capture copies and compare them with the manifest.'],
-      ['Verify offline', 'Download a portable, single-file support archive.'],
+      ['Export tickets', 'Save #4821’s conversation and inspect the agreement. The text is exported; the attachment is only a remote link.'],
+      ['Cut access', 'Turn off the old help desk. The ticket stays readable, but the agreement link fails.'],
+      ['Rehearse and rescue', 'Save linked files while access exists, cut again, and verify the recovered files in a portable offline archive.'],
     ]) {
       const item = el('li')
       item.append(el('strong', undefined, title), el('p', undefined, body))
       steps.append(item)
     }
     guide.append(steps)
+    const proof = el('div', 'proof-note')
+    proof.append(el('strong', undefined, 'What this proves'), el('p', undefined, 'An export can look complete while critical attachments are still remote links. A portable archive needs saved copies plus fingerprints to verify them.'))
+    guide.append(proof)
     layout.append(guide)
     main.append(layout)
 
     const secondary = el('section', 'start-secondary')
     const privateCopy = el('div', 'private-entry')
-    privateCopy.append(el('strong', undefined, 'Have your own Zendesk export?'), el('p', undefined, 'Inspect it locally in your browser. Nothing is uploaded.'))
+    privateCopy.append(el('strong', undefined, 'Have your own Zendesk export?'), el('p', undefined, 'Inspect supported NDJSON/JSON exports and local attachment files in your browser. Nothing is uploaded.'))
     const privateBtn = el('button', 'btn secondary', 'Check my export privately')
     privateBtn.disabled = busy
     privateBtn.onclick = () => {
@@ -253,7 +305,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       mountPrivateInspector(host, () => { stage = 'start'; void render() })
     }
     secondary.append(privateCopy, privateBtn)
-    main.append(secondary)
+    layout.append(secondary)
     wrap.append(main)
   }
 
@@ -301,6 +353,52 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     return box
   }
 
+  function renderFinalVerdict(
+    c: ReturnType<typeof counts>,
+    artifact: { revision: number; digest: string; filename: string },
+    run: RunCredentials,
+  ): HTMLElement {
+    const box = el('section', 'final-verdict')
+    box.setAttribute('aria-labelledby', 'final-verdict-title')
+    box.append(el('p', 'eyebrow', 'Archive downloaded · Final verdict'))
+    box.append(el('h3', 'verdict-title', 'A ticket export alone was not enough.'))
+    box.querySelector('.verdict-title')!.id = 'final-verdict-title'
+
+    const recovered = c.matched + c.unverified + c.differs
+    const stats = el('div', 'verdict-stats')
+    for (const [value, label] of [
+      [`${recovered} of ${c.uniqueAttachments}`, 'unique files have readable copies'],
+      [String(c.matched), 'match the manifest fingerprint'],
+      [String(c.missing + c.unverified + c.differs), 'need attention'],
+    ]) {
+      const item = el('div', 'verdict-stat')
+      item.append(el('strong', undefined, value), el('span', undefined, label))
+      stats.append(item)
+    }
+    box.append(stats)
+
+    if (exportSummary) {
+      const s = exportSummary
+      box.append(el('p', 'before-rescue', `Before rescue, the export had ${s.attachmentReferences} attachment references across ${s.uniqueAttachments} unique files: ${s.matched} matched, ${s.linkOnly} link only, ${s.missing} missing, ${s.unverified} unverified, and ${s.differs} differs.`))
+    }
+    const proof = el('p', 'verdict-proof')
+    proof.append(el('strong', undefined, 'What this proves: '), el('span', undefined, 'The ticket export preserved conversations, but not every attachment. Saving linked files and checking their fingerprints produced a portable archive whose contents can be verified offline.'))
+    box.append(proof)
+
+    const meta = el('dl', 'verdict-meta')
+    for (const [term, value] of [['Archive', artifact.filename], ['Case ID', run.runId], ['SHA-256 digest', artifact.digest]]) {
+      const row = el('div')
+      row.append(el('dt', undefined, term))
+      const definition = el('dd')
+      definition.append(el('code', undefined, value))
+      row.append(definition)
+      meta.append(row)
+    }
+    box.append(meta)
+    box.append(el('p', 'verdict-limits', 'Limits: this is a synthetic sample with browser-reported results—not a real Zendesk account, identity check, or compliance verification.'))
+    return box
+  }
+
   async function render() {
     await recomputeStatuses()
     root.replaceChildren()
@@ -319,11 +417,23 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     const stageCopy = STAGE_COPY[stage]
     const main = el('main', 'workspace-shell')
     main.setAttribute('aria-busy', String(busy))
+    const c = counts()
+
+    const scenario = el('section', 'scenario-strip')
+    const scenarioCopy = el('p', 'scenario-copy')
+    scenarioCopy.append(el('strong', undefined, 'Leaving a fictional help desk'), el('span', undefined, 'Ticket #4821 is a refund dispute; its signed agreement is only a remote link until you save it.'))
+    const scenarioIds = el('div', 'scenario-identifiers')
+    scenarioIds.append(el('span', 'amount-chip', formatUsd(amount) + ' refund'))
+    const scenarioCase = el('span', 'scenario-case')
+    scenarioCase.append(el('span', undefined, 'Case'), el('code', undefined, creds?.runId ?? ''))
+    scenarioIds.append(scenarioCase)
+    scenario.append(scenarioCopy, scenarioIds)
+    main.append(scenario)
 
     const top = el('section', 'workspace-top')
     const summary = el('div', 'run-summary')
     const titleRow = el('div', 'run-title-row')
-    titleRow.append(el('span', 'run-label', 'Live rehearsal'), el('span', 'amount-chip', formatUsd(amount) + ' refund'))
+    titleRow.append(el('span', 'run-label', 'Live rehearsal'))
     summary.append(titleRow)
     summary.append(el('h2', undefined, stageCopy.title))
     summary.append(el('p', undefined, stageCopy.help))
@@ -364,6 +474,18 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       stepper.append(li)
     }
     main.append(stepper)
+
+    const narrative = el('section', 'stage-narrative ' + stageCopy.tone)
+    narrative.setAttribute('aria-live', 'polite')
+    narrative.append(el('p', 'eyebrow', stageCopy.noticeTitle))
+    narrative.append(el('h3', undefined, stageOutcome(stage, c)))
+    narrative.append(el('p', 'narrative-detail', stageCopy.notice))
+    const narrativeNext = el('p', 'narrative-next')
+    narrativeNext.append(el('strong', undefined, 'Next: '), el('span', undefined, stageCopy.next))
+    narrative.append(narrativeNext)
+    main.append(narrative)
+
+    if (lastArtifact && creds) main.append(renderFinalVerdict(c, lastArtifact, creds))
 
     if (message) {
       const notice = el('p', 'notice', message)
@@ -512,7 +634,9 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       fileCard.append(fc)
       panel.append(fileCard)
       const statusNote = el('div', 'status-note ' + status)
-      statusNote.append(icon(status === 'matched' ? 'shield' : 'alert', 'status-icon'), el('p', undefined, STATUS_HELP[status]))
+      const statusCopy = el('div', 'status-copy')
+      statusCopy.append(el('p', undefined, STATUS_HELP[status]), el('p', 'status-impact', STATUS_IMPACT[status]))
+      statusNote.append(icon(status === 'matched' ? 'shield' : 'alert', 'status-icon'), statusCopy)
       panel.append(statusNote)
       if (bytes) {
         const previewWrap = el('div', 'preview-wrap')
@@ -520,8 +644,19 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         previewWrap.append(el('pre', 'preview', new TextDecoder().decode(bytes)))
         panel.append(previewWrap)
       } else {
-        const fail = el('div', 'fail-panel')
-        fail.append(icon('alert', 'fail-icon'), el('strong', undefined, 'This link fails.'), el('p', undefined, 'The agreement still lives in the old help desk.'))
+        let failTitle = 'No readable copy exists in the archive.'
+        let failBody = 'The source cannot provide this attachment, and no saved bytes are available.'
+        let pending = false
+        if (status === 'link-only') {
+          failTitle = 'The source is online, but no copy is saved.'
+          failBody = 'The archive contains only a remote reference. Save linked files before leaving the old help desk.'
+          pending = true
+        } else if (status === 'missing' && !remoteLive()) {
+          failTitle = 'The file is still in the old help desk.'
+          failBody = 'This is the failure the rehearsal is testing for: the ticket survived, but its attachment did not.'
+        }
+        const fail = el('div', 'fail-panel' + (pending ? ' pending' : ''))
+        fail.append(icon('alert', 'fail-icon'), el('strong', undefined, failTitle), el('p', undefined, failBody))
         panel.append(fail)
       }
     } else {
@@ -540,7 +675,6 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     grid.append(panel)
     main.append(grid)
 
-    const c = counts()
     const statusBar = el('section', 'status-bar')
     const statusLabel = el('div', 'status-label')
     statusLabel.append(icon('shield', 'status-bar-icon'), el('strong', undefined, 'Archive status'))
@@ -563,7 +697,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       available = {}
       stage = 'inbox'
       selectedTicket = 4821; selectedRef = null; workspaceView = 'conversation'; leaveBehind = false; alterA = false; ticketQuery = ''
-      lastArtifact = null; remoteCheck = null
+      lastArtifact = null; remoteCheck = null; exportSummary = null
     } catch (e) {
       message = e instanceof Error ? 'Could not start the rehearsal. ' + e.message : 'Could not start the rehearsal.'
     } finally { busy = false; activity = ''; await render() }
@@ -581,6 +715,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         }
       }
       stage = 'exported'
+      await rememberExportSummary()
     } finally { busy = false; activity = ''; await render() }
   }
 
@@ -623,6 +758,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         }
       }
       stage = 'inbox'; selectedRef = null; workspaceView = 'conversation'; leaveBehind = false; alterA = false; ticketQuery = ''
+      await rememberExportSummary()
       lastArtifact = null; remoteCheck = null
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not reset the run.'
@@ -714,7 +850,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       lastArtifact = { revision: creds.revision, digest: reader.digest, filename: reader.filename }
       remoteCheck = null
-      message = `Downloaded ${reader.filename} · digest ${reader.digest.slice(0, 16)}…`
+      message = `Downloaded ${reader.filename}. Review the final verdict above.`
       try {
         await api.saveArtifact(creds, creds.revision, reader.digest, reader.html)
       } catch {

@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-15T18:27:22Z
-- **Last updated:** 2026-12-20T08:45:47Z
+- **Last updated:** 2026-12-20T11:07:53Z
 
 ## Partner evidence
 
@@ -62,3 +62,9 @@ Configured Firecrawl on the dev deployment and ran internal `source:inspect` suc
 Published the repository at https://github.com/sameerbandaru/exit-drill with the live app and deployment evidence in `hackathon.md`.
 
 Redesigned the interface: editorial paper-and-forest design system, guided start screen with amount selection, four-step rehearsal progress, ticket inbox with status badges, evidence panel with explanations and previews, experiment toggles, collapsible remote-check results with screenshot, and a styled private inspector with back navigation (`src/flow.ts`, `src/flow.css`, `src/private-inspector.ts`, `index.html`). Verified desktop and 390px mobile layouts with no horizontal overflow or console errors, and the live flow smoke passed including the Daytona remote check (`scripts/flow-smoke.cjs`).
+
+### 2026-12-20 - guided rehearsal UX
+
+Reframed the product around a support lead cancelling a fictional Zendesk account and recovering the signed agreement on ticket #4821. The launcher now explains the export → cut → rescue experiment and what it proves. The workspace keeps a persistent scenario strip, narrates each stage with outcomes and next actions, makes the first-cut lesson explicit (the conversation survives while the remote agreement fails), reports live rescue counts, and explains evidence statuses in context. A downloaded archive now produces a final verdict comparing export-only and rescued counts, with readable/matched/unresolved totals, filename, case ID, full SHA-256 digest, conclusion, and synthetic/identity/compliance limitations. The private NDJSON/JSON inspector is more prominent, while operational search, launcher error recovery, busy feedback, and accessible selection states remain intact (`src/flow.ts`, `src/flow.css`).
+
+Verified at 1440×960 and 390×844 with Playwright captures for the launcher, private inspector, inbox, first cut, rescue, and final verdict; all stage-copy/count/digest assertions passed with no horizontal overflow or console errors. `npm test` passed all 62 tests, `npm run build` passed, `scripts/flow-smoke.cjs` passed, and the offline reader passed all 13 checks. One remote-check test hit its five-second timeout during a parallel build/browser run; the unchanged test passed in an isolated rerun. Evidence is under `test-results/narrative/` (ignored).
