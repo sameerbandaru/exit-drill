@@ -1,0 +1,3 @@
+INVOICE | Ticket #4823
+Synthetic record for Exit Drill
+Invoice total: $199.00

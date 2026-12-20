@@ -2,6 +2,7 @@
 
 **Live app:** https://exit-drill-three.vercel.app
 **Convex deployment:** https://exuberant-turtle-107.convex.cloud
+**60-second demo:** [Watch the walkthrough](docs/demo.mp4)
 
 Exit Drill lets you rehearse leaving your help desk. Choose a refund amount, export fictional tickets, cut access to the demo source, capture linked files, and download a portable single-file reader that opens offline. You can also inspect a supported Zendesk export privately on your device.
 
@@ -47,7 +48,7 @@ npm run dev -- --host 127.0.0.1 --port 8462
 4. **Rehearse again** creates a new run with separate credentials; old links stay dead.
 5. **Save linked files** fetches files while the source is active, compares them with the manifest, and records a capture job. A cut during capture marks the job stale and leaves unfinished files unresolved.
 6. **Cut access** again and **Download archive** to get a single self-contained HTML reader. It contains no remote assets, scripts, fonts, or runtime requests; the archive embeds the case ID and digest.
-7. Optionally click **Run fresh browser offline check**. With Convex + Daytona configured, a sandbox runs a fixed Playwright test against the exact stored artifact, returns checks, attempted requests, timestamps, and a screenshot through Convex. Without `DAYTONA_API_KEY` the app shows **Remote check unavailable** and the local download still works. Results from an earlier revision/artifact are labeled historical.
+7. Optionally click **Run fresh browser offline check**. With Convex + Daytona configured, a sandbox runs a fixed Playwright test against the exact stored artifact, returns checks, attempted requests, timestamps, and a screenshot through Convex. A passing or failing check creates a read-only shareable receipt at `/receipt/<id>` plus a downloadable verification report and copyable proof summary. Without `DAYTONA_API_KEY` the app shows **Remote check unavailable** and the local download still works. Results from an earlier revision/artifact are labeled historical.
 8. Use **Leave this file behind** or **Alter a copy of A by one byte** to see the analysis respond to real changes.
 
 The remote check is labeled **Fresh browser offline** because it uses Playwright browser-context offline emulation, not sandbox-wide network isolation.
@@ -81,6 +82,7 @@ npm run test:offline
 - Integrity vs availability: a prior SHA-256 manifest separates matched/differs from missing/link-only; without a prior fingerprint a new digest is only a baseline for later.
 - Unsupported records, malformed lines, and omitted comments are counted and shown. Malformed or empty input is reported as an error, never as zero missing files.
 - Nothing is uploaded. The downloadable JSON report contains filenames and hashes, so keep it private.
+- Synthetic Zendesk fixture shapes and expected outcomes live in `tests/fixtures/`.
 
 ## Monitoring
 
@@ -91,6 +93,7 @@ npm run test:offline
 - `npm test` — Vitest unit and Convex-function tests (including `convex-test` HTTP routes)
 - `npm run build` — TypeScript check + Vite production build
 - `npm run test:offline` — builds an edge-case reader and runs the fixed Playwright offline check in Chrome
+- `npm run test:narrative` — browser check for the guided rehearsal copy, source note, rescue comparison, final verdict, shareable receipt, private sample, and mobile layout (set `APP_URL` to test the live app)
 - `npm run reader` — generates a demo reader artifact in `artifacts/`
 - `node scripts/flow-smoke.cjs` — browser walkthrough against a running app and source server
 

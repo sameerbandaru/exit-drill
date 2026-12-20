@@ -1,7 +1,7 @@
 // The visitor flow: inbox -> export -> cut access -> rehearse -> rescue -> compare.
 // All ticket and file text is rendered with textContent so it stays inert.
 
-import { DemoApi, type CaptureResultStatus, type ManifestEntry, type RemoteCheck, type RunCredentials, type TicketExport } from './demo-api'
+import { DemoApi, type CaptureResultStatus, type ManifestEntry, type RemoteCheck, type RunCredentials, type SourceEvidence, type TicketExport } from './demo-api'
 import { alterOneByte, formatUsd, PRESET_AMOUNTS, sha256, type AttachmentId, type Fixture, type RefStatus } from './fixture'
 import { buildReader } from './reader'
 import { mountPrivateInspector } from './private-inspector'
@@ -155,6 +155,8 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   let lastArtifact: { revision: number; digest: string; filename: string } | null = null
   let remoteCheck: RemoteCheck | null = null
   let exportSummary: ReturnType<typeof counts> | null = null
+  let sourceEvidence: SourceEvidence | null = null
+  let sourceEvidenceLoaded = false
 
   function baselineOf(id: AttachmentId): string | null {
     return manifest.find(m => m.attachmentId === id)?.baseline ?? null
@@ -326,7 +328,31 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     }
     secondary.append(privateCopy, privateBtn)
     layout.append(secondary)
+    main.append(renderSourceNote())
     wrap.append(main)
+  }
+
+  function renderSourceNote(compact = false): HTMLElement {
+    const box = el('section', 'source-note' + (compact ? ' compact' : ''))
+    const copy = el('div', 'source-note-copy')
+    copy.append(el('p', 'eyebrow', 'Why links are not backups'))
+    copy.append(el('p', 'source-note-lede', 'Zendesk’s own help article says ticket exports contain links to attachments, not the files themselves. When the old help desk goes away, those links can fail with it.'))
+    if (sourceEvidence) {
+      const quote = el('blockquote', 'source-quote', '“' + sourceEvidence.quote + '”')
+      const meta = el('p', 'source-meta', 'Excerpt verified by Firecrawl · checked ' + new Date(sourceEvidence.at).toLocaleString() + ' · saved server-side')
+      copy.append(quote, meta)
+    } else if (sourceEvidenceLoaded) {
+      copy.append(el('p', 'source-meta', 'No saved Firecrawl excerpt is available yet. Read the original Zendesk article.'))
+    }
+    const link = document.createElement('a')
+    link.className = 'source-link'
+    link.href = sourceEvidence?.url || 'https://support.zendesk.com/hc/en-us/articles/4408821088282-How-can-I-download-all-attachments-in-a-ticket'
+    link.target = '_blank'
+    link.rel = 'noreferrer'
+    link.textContent = 'Read the Zendesk article ↗'
+    copy.append(link)
+    box.append(copy)
+    return box
   }
 
   function renderRemoteCheck(check: RemoteCheck): HTMLElement {
@@ -366,6 +392,37 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       })
     }
     receiptActions.append(reportBtn)
+    if (check.receiptId) {
+      const receiptUrl = apiBase.replace(/\/$/, '') + '/receipt/' + check.receiptId
+      const receiptLink = document.createElement('a')
+      receiptLink.className = 'btn secondary'
+      receiptLink.href = receiptUrl
+      receiptLink.target = '_blank'
+      receiptLink.rel = 'noreferrer'
+      receiptLink.textContent = 'Open shareable receipt ↗'
+      const copyBtn = el('button', 'btn secondary', 'Copy receipt link')
+      copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(receiptUrl)
+          copyBtn.textContent = 'Receipt link copied'
+          window.setTimeout(() => { copyBtn.textContent = 'Copy receipt link' }, 1800)
+        } catch {
+          copyBtn.textContent = receiptUrl
+        }
+      }
+      const copyProof = el('button', 'btn secondary', 'Copy proof summary')
+      copyProof.onclick = async () => {
+        const proof = `Exit Drill verification ${check.status.toUpperCase()} · Case ${creds?.runId ?? '—'} · Digest ${check.artifactDigest} · Sandbox ${check.sandboxId ?? 'n/a'} · ${receiptUrl}`
+        try {
+          await navigator.clipboard.writeText(proof)
+          copyProof.textContent = 'Proof summary copied'
+          window.setTimeout(() => { copyProof.textContent = 'Copy proof summary' }, 1800)
+        } catch {
+          copyProof.textContent = proof
+        }
+      }
+      receiptActions.append(receiptLink, copyBtn, copyProof)
+    }
     box.append(receiptActions)
     const meta = el('dl', 'receipt-meta')
     for (const [term, value] of [
@@ -762,6 +819,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     statusBar.append(statusLabel)
     statusBar.append(el('p', 'counts', `${c.readableTickets} readable tickets · ${c.attachmentReferences} references · ${c.uniqueAttachments} unique files · ${c.matched} matched · ${c.linkOnly} link only · ${c.missing} missing · ${c.unverified} unverified`))
     main.append(statusBar)
+    main.append(renderSourceNote(true))
 
     wrap.append(main)
     root.append(wrap)
@@ -979,6 +1037,12 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       attachments,
     }
   }
+
+  void api.getSourceEvidence().then(evidence => {
+    sourceEvidence = evidence
+    sourceEvidenceLoaded = true
+    if (stage === 'start') void render()
+  }).catch(() => { sourceEvidenceLoaded = true })
 
   render()
   return {}

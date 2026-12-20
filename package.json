@@ -12,7 +12,8 @@
     "source": "tsx server/http.ts",
     "build": "tsc --noEmit && vite build",
     "reader": "esbuild scripts/make-reader.ts --bundle --platform=node --format=esm --outfile=scripts/make-reader.mjs --log-level=warning && node scripts/make-reader.mjs",
-    "test:offline": "tsx scripts/offline-check.ts"
+    "test:offline": "tsx scripts/offline-check.ts",
+    "test:narrative": "node scripts/narrative-check.cjs"
   },
   "keywords": [],
   "author": "",

@@ -50,6 +50,10 @@ export function createSourceServer(store = new SourceStore()) {
         return send(res, 201, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({ runId: run.runId, token: run.token, revision: run.revision }))
       }
 
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'source-evidence') {
+        return send(res, 200, { 'content-type': 'application/json', 'cache-control': 'no-store' }, 'null')
+      }
+
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'export') {
         const runId = parts[2]!
         const run = store.get(runId)
@@ -142,7 +146,7 @@ export function createSourceServer(store = new SourceStore()) {
           label: 'Fresh browser offline', status: 'unavailable',
           startedAt: now, finishedAt: now, checks: [], attemptedRequests: [],
           error: 'Remote check unavailable: Daytona runs on the Convex deployment.',
-          sandboxId: null, screenshotUrl: null, isCurrent: true,
+          sandboxId: null, screenshotUrl: null, receiptId: null, isCurrent: true,
         }))
       }
 

@@ -46,8 +46,11 @@ export type RemoteCheck = {
   error: string | null
   sandboxId: string | null
   screenshotUrl: string | null
+  receiptId: string | null
   isCurrent: boolean
 }
+
+export type SourceEvidence = { url: string; quote: string; at: number }
 
 export class DemoApi {
   constructor(private base: string) {}
@@ -169,5 +172,15 @@ export class DemoApi {
   async getRemoteCheck(c: RunCredentials): Promise<RemoteCheck | null> {
     const res = await fetch(this.url(`/api/runs/${c.runId}/remote-check?token=${c.token}`))
     return this.json<RemoteCheck | null>(res)
+  }
+
+  async getSourceEvidence(): Promise<SourceEvidence | null> {
+    try {
+      const res = await fetch(this.url('/api/source-evidence'))
+      if (!res.ok) return null
+      return await res.json() as SourceEvidence | null
+    } catch {
+      return null
+    }
   }
 }

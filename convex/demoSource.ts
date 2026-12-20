@@ -481,6 +481,27 @@ export const finishRemoteCheck = internalMutationGeneric({
       .order("desc").take(10);
     const row = checks.find((c: any) => c.revision === args.revision && c.artifactDigest === args.artifactDigest);
     if (!row) throw new ConvexError("Remote check was not started.");
+    let receiptId: string | null = row.receiptId ?? null;
+    if (!receiptId && (args.status === "passed" || args.status === "failed")) {
+      receiptId = randomHex(8);
+      await db.insert("receipts", {
+        receiptId,
+        runId: args.runId,
+        revision: args.revision,
+        artifactDigest: args.artifactDigest,
+        archiveFilename: "exit-drill-" + args.runId + ".html",
+        label: "Fresh browser offline",
+        status: args.status,
+        startedAt: row.startedAt,
+        finishedAt: args.finishedAt,
+        sandboxId: args.sandboxId,
+        screenshotId: args.screenshotId,
+        checks: args.checks,
+        attemptedRequests: args.attemptedRequests,
+        error: args.error,
+        createdAt: Date.now(),
+      });
+    }
     await db.patch(row._id, {
       status: args.status,
       finishedAt: args.finishedAt,
@@ -489,9 +510,10 @@ export const finishRemoteCheck = internalMutationGeneric({
       attemptedRequests: args.attemptedRequests,
       error: args.error,
       sandboxId: args.sandboxId,
+      receiptId,
     });
     await insertEvent(db, args.runId, args.revision, "remote_check_" + args.status, args.finishedAt);
-    return { status: args.status, revision: args.revision, artifactDigest: args.artifactDigest };
+    return { status: args.status, revision: args.revision, artifactDigest: args.artifactDigest, receiptId };
   },
 });
 
@@ -517,7 +539,38 @@ export const latestRemoteCheck = internalQueryGeneric({
       error: row.error,
       sandboxId: row.sandboxId,
       screenshotUrl,
+      receiptId: row.receiptId ?? null,
       isCurrent: row.revision === run.revision && row.artifactDigest === run.artifactDigest,
+    };
+  },
+});
+
+export const getReceipt = internalQueryGeneric({
+  args: { receiptId: v.string() },
+  handler: async ({ db, storage }, { receiptId }) => {
+    if (!/^[a-f0-9]{16}$/.test(receiptId)) return null;
+    const row = await db.query("receipts")
+      .withIndex("by_receiptId", (q: any) => q.eq("receiptId", receiptId))
+      .unique();
+    if (!row) return null;
+    const screenshotUrl = row.screenshotId ? await storage.getUrl(row.screenshotId) : null;
+    return {
+      receiptId: row.receiptId,
+      caseId: row.runId,
+      revision: row.revision,
+      archive: row.archiveFilename,
+      artifactDigest: row.artifactDigest,
+      label: row.label,
+      status: row.status,
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt,
+      sandboxId: row.sandboxId,
+      checks: row.checks,
+      attemptedRequests: row.attemptedRequests,
+      error: row.error,
+      screenshotUrl,
+      createdAt: row.createdAt,
+      limits: "Synthetic sample with browser-reported results; not a real Zendesk account, identity check, or compliance verification.",
     };
   },
 });

@@ -27,6 +27,7 @@ const getState = makeFunctionReference<"query">("demoSource:getState");
 const beginRemoteCheck = makeFunctionReference<"mutation">("demoSource:beginRemoteCheck");
 const finishRemoteCheck = makeFunctionReference<"mutation">("demoSource:finishRemoteCheck");
 const latestRemoteCheck = makeFunctionReference<"query">("demoSource:latestRemoteCheck");
+const getReceipt = makeFunctionReference<"query">("demoSource:getReceipt");
 const runRemoteCheck = makeFunctionReference<"action">("remoteCheck:run");
 
 afterEach(() => {
@@ -181,13 +182,37 @@ test("remote check is one bounded job per artifact, rejects stale results, and d
     checks: [{ name: "digest matches expected artifact", ok: true, detail: "ok" }],
     attemptedRequests: [], error: null, sandboxId: "sbx_test",
   };
-  await t.mutation(finishRemoteCheck, finishArgs);
+  const finished = await t.mutation(finishRemoteCheck, finishArgs) as any;
+  expect(finished.receiptId).toMatch(/^[a-f0-9]{16}$/);
   expect(await t.mutation(beginRemoteCheck, { runId: run.runId, token: run.token, revision: 0, digest })).toEqual({ existing: true, status: "passed" });
   const latest = await t.query(latestRemoteCheck, { runId: run.runId, token: run.token }) as any;
   expect(latest.status).toBe("passed");
   expect(latest.label).toBe("Fresh browser offline");
   expect(latest.isCurrent).toBe(true);
   expect(latest.checks).toHaveLength(1);
+  expect(latest.receiptId).toBe(finished.receiptId);
+
+  const receipt = await t.query(getReceipt, { receiptId: finished.receiptId }) as any;
+  expect(receipt).toMatchObject({
+    receiptId: finished.receiptId,
+    caseId: run.runId,
+    status: "passed",
+    archive: "exit-drill-" + run.runId + ".html",
+    sandboxId: "sbx_test",
+  });
+  expect(JSON.stringify(receipt)).not.toContain(run.token);
+  const receiptApi = await t.fetch(`/api/receipts/${finished.receiptId}`);
+  expect(receiptApi.status).toBe(200);
+  expect((await receiptApi.json() as any).artifactDigest).toBe(digest);
+  const receiptPage = await t.fetch(`/receipt/${finished.receiptId}`);
+  expect(receiptPage.status).toBe(200);
+  expect(receiptPage.headers.get("content-type")).toContain("text/html");
+  const receiptHtmlText = await receiptPage.text();
+  expect(receiptHtmlText).toContain("Read-only verification receipt");
+  expect(receiptHtmlText).toContain(digest);
+  expect(receiptHtmlText).toContain("sbx_test");
+  expect(receiptHtmlText).not.toContain(run.token);
+  expect((await t.fetch("/receipt/0000000000000000")).status).toBe(404);
 
   // A cut changes revision; a completion carrying the old revision is stale.
   await t.mutation(cutRun, { runId: run.runId, token: run.token });
@@ -251,4 +276,7 @@ test("HTTP actions expose the demo source with CORS and no-store headers", async
   const options = await t.fetch("/api/runs", { method: "OPTIONS" });
   expect(options.status).toBe(204);
   expect(options.headers.get("access-control-allow-methods")).toContain("POST");
+  const sourceEvidence = await t.fetch("/api/source-evidence");
+  expect(sourceEvidence.status).toBe(200);
+  expect(await sourceEvidence.json()).toBeNull();
 });
