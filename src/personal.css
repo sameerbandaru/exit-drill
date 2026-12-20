@@ -1,0 +1,14 @@
+#personal p {margin: 1rem 0;color:var(--dim)}
+#personal label {display:block;font-weight:700;padding:.7rem 0;border-top:1px solid var(--line)}
+#personal input {display:block;font-size:.9rem;margin:.45rem 0;width:100%;font-weight:400}
+#personal input::file-selector-button {padding:.7rem 1rem;background:#fff;border:1px solid var(--line);border-radius:6px;margin-right:.75rem;color:var(--ink);cursor:pointer}
+#personal ul {padding:0;margin:0}
+#personal li {display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:.55rem 0;gap:.6rem}
+#personal li strong {color:#923417}
+#personal [data-result=matched] strong {color:#186143}
+#personal #summary {font-weight:700;color:var(--ink)}
+#personal-open {font-weight:700;font-size:.9rem;border:0;background:none;padding:.15rem 0;text-decoration:underline;text-underline-offset:.25rem;min-height:44px}
+@media(max-width:800px){#personal-open {order:4;margin-top:-.3rem}}
+@media(max-width:520px){#personal-open{flex:1 1 100%;text-align:left}}
+#personal .empty-set {display:flex;gap:.6rem;align-items:center;cursor:pointer;border:0}
+#personal #none {width:20px;height:20px;accent-color:var(--ink)}

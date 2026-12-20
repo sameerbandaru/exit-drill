@@ -1,0 +1,9 @@
+node_modules/
+.env*
+!.env.example
+.convex/
+dist/
+*.log
+coverage/
+test-results/
+ENTRY-DRAFT.md
