@@ -7,6 +7,7 @@ import { buildReader } from './reader'
 import { mountPrivateInspector } from './private-inspector'
 
 type Stage = 'start' | 'inbox' | 'exported' | 'cut' | 'rescued' | 'cut2'
+type WorkspaceView = 'inbox' | 'conversation' | 'evidence'
 
 const STATUS_LABEL: Record<RefStatus, string> = {
   matched: 'Matches baseline',
@@ -95,11 +96,14 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   let available: Partial<Record<AttachmentId, Uint8Array>> = {}
   let amount = 2500
   let selectedTicket = 4821
+  let workspaceView: WorkspaceView = 'conversation'
   let selectedRef: { ticketId: number; attachmentId: AttachmentId } | null = null
   let leaveBehind = false
   let alterA = false
   let busy = false
+  let activity = ''
   let message = ''
+  let ticketQuery = ''
   let statuses = new Map<AttachmentId, RefStatus>()
   let lastArtifact: { revision: number; digest: string; filename: string } | null = null
   let remoteCheck: RemoteCheck | null = null
@@ -175,29 +179,37 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   }
 
   function renderStart(wrap: HTMLElement) {
-    const hero = el('section', 'hero')
-    const copy = el('div', 'hero-copy')
-    copy.append(el('p', 'eyebrow', 'Refund dispute · Ticket #4821'))
-    copy.append(el('h1', undefined, 'Can you still settle a refund dispute after your help desk is gone?'))
-    copy.append(el('p', 'lede', 'A fictional support inbox is open. Pick a refund amount, export the tickets, then switch off the demo source and see what survives.'))
-    const points = el('div', 'hero-points')
-    for (const [n, title, body] of [
-      ['01', 'Export', 'Ticket text is saved. The agreement is only a remote link.'],
-      ['02', 'Cut access', 'Watch the link fail while the conversation stays readable.'],
-      ['03', 'Rehearse & rescue', 'Save linked files, cut again, and open the recovered agreement offline.'],
-    ]) {
-      const item = el('div', 'hero-point')
-      item.append(el('span', 'point-num', n), el('strong', undefined, title), el('p', undefined, body))
-      points.append(item)
+    const main = el('main', 'start-shell')
+    main.setAttribute('aria-busy', String(busy))
+    const intro = el('section', 'start-intro')
+    intro.append(
+      el('p', 'eyebrow', 'New rehearsal · Refund dispute'),
+      el('h1', undefined, 'Prepare a portable support archive'),
+      el('p', 'lede', 'Open a fictional support inbox, export its tickets, and verify what remains after source access is cut.'),
+    )
+    main.append(intro)
+    if (busy && activity) {
+      const progress = el('p', 'operation-status', activity)
+      progress.setAttribute('role', 'status')
+      main.append(progress)
+    } else if (message) {
+      const error = el('p', 'notice error start-notice', message)
+      error.setAttribute('role', 'alert')
+      main.append(error)
     }
-    copy.append(points)
-    hero.append(copy)
 
-    const panel = el('aside', 'start-panel')
-    panel.append(el('p', 'eyebrow', 'Start a rehearsal'))
-    panel.append(el('h2', undefined, 'Choose a refund amount'))
-    panel.append(el('p', 'panel-note', 'Only the signed agreement contains the exact amount. A second ticket has a same-name file with a different amount.'))
+    const layout = el('div', 'start-layout')
+    const panel = el('section', 'start-panel')
+    const panelHead = el('div', 'start-panel-head')
+    const scenarioTitle = el('div')
+    scenarioTitle.append(el('p', 'eyebrow', 'Scenario'), el('h2', undefined, 'Refund dispute'))
+    panelHead.append(scenarioTitle, el('span', 'scenario-chip', '8 fictional tickets'))
+    panel.append(panelHead)
+    panel.append(el('p', 'panel-note', 'Ticket #4821 contains a signed refund agreement. A second ticket has a same-name file with a different amount.'))
+    panel.append(el('div', 'field-label', 'Choose the refund amount'))
     const row = el('div', 'amount-grid')
+    row.setAttribute('role', 'group')
+    row.setAttribute('aria-label', 'Start drill with a refund amount')
     for (const preset of PRESET_AMOUNTS) {
       const b = el('button', 'amount-btn', formatUsd(preset))
       b.disabled = busy
@@ -209,21 +221,40 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     rand.disabled = busy
     rand.onclick = () => startRun(1000 + Math.floor(Math.random() * 400) * 100)
     panel.append(rand)
-    panel.append(el('div', 'panel-divider'))
-    const privateEntry = el('div', 'private-entry')
-    const privateCopy = el('div')
-    privateCopy.append(el('strong', undefined, 'Have your own export?'), el('p', undefined, 'Inspect a supported Zendesk export privately in your browser. Nothing is uploaded.'))
+    panel.append(el('p', 'start-hint', 'Selecting an amount opens the support inbox.'))
+    panel.append(el('p', 'privacy-note', 'Synthetic data only. No real help desk is disconnected.'))
+    layout.append(panel)
+
+    const guide = el('section', 'drill-guide')
+    guide.append(el('p', 'eyebrow', 'Runbook'), el('h2', undefined, 'Four-step verification'))
+    const steps = el('ol', 'drill-steps')
+    for (const [title, body] of [
+      ['Export tickets', 'Save conversations and remote attachment references.'],
+      ['Cut access', 'See which evidence becomes unavailable with the source.'],
+      ['Rescue linked files', 'Capture copies and compare them with the manifest.'],
+      ['Verify offline', 'Download a portable, single-file support archive.'],
+    ]) {
+      const item = el('li')
+      item.append(el('strong', undefined, title), el('p', undefined, body))
+      steps.append(item)
+    }
+    guide.append(steps)
+    layout.append(guide)
+    main.append(layout)
+
+    const secondary = el('section', 'start-secondary')
+    const privateCopy = el('div', 'private-entry')
+    privateCopy.append(el('strong', undefined, 'Have your own Zendesk export?'), el('p', undefined, 'Inspect it locally in your browser. Nothing is uploaded.'))
     const privateBtn = el('button', 'btn secondary', 'Check my export privately')
+    privateBtn.disabled = busy
     privateBtn.onclick = () => {
       const host = el('div', 'private-host')
       wrap.replaceChildren(host)
       mountPrivateInspector(host, () => { stage = 'start'; void render() })
     }
-    privateEntry.append(privateCopy, privateBtn)
-    panel.append(privateEntry)
-    panel.append(el('p', 'privacy-note', 'Synthetic data only. No real help desk is disconnected.'))
-    hero.append(panel)
-    wrap.append(hero)
+    secondary.append(privateCopy, privateBtn)
+    main.append(secondary)
+    wrap.append(main)
   }
 
   function renderRemoteCheck(check: RemoteCheck): HTMLElement {
@@ -287,6 +318,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
 
     const stageCopy = STAGE_COPY[stage]
     const main = el('main', 'workspace-shell')
+    main.setAttribute('aria-busy', String(busy))
 
     const top = el('section', 'workspace-top')
     const summary = el('div', 'run-summary')
@@ -315,6 +347,11 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     if (stage === 'rescued' || stage === 'cut2') {
       addBtn('Run fresh browser offline check', 'secondary', doRemoteCheck, !lastArtifact)
     }
+    if (busy && activity) {
+      const progress = el('span', 'run-progress', activity)
+      progress.setAttribute('role', 'status')
+      controls.append(progress)
+    }
     top.append(controls)
     main.append(top)
 
@@ -322,6 +359,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     for (const s of STEPS) {
       const state = s.n < stageCopy.step ? 'done' : s.n === stageCopy.step ? 'current' : 'upcoming'
       const li = el('li', 'step ' + state)
+      if (state === 'current') li.setAttribute('aria-current', 'step')
       li.append(el('span', 'step-num', state === 'done' ? '✓' : String(s.n)), el('span', 'step-label', s.label))
       stepper.append(li)
     }
@@ -337,17 +375,17 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     if (stage === 'inbox' || stage === 'rescued') {
       const exp = el('section', 'experiments')
       const expHead = el('div', 'exp-head')
-      expHead.append(el('strong', undefined, 'Break the fix'), el('span', undefined, 'Change the archive before rebuilding it.'))
+      expHead.append(el('strong', undefined, 'Failure experiments'), el('span', undefined, 'Introduce a missing or altered file before saving.'))
       exp.append(expHead)
       const expGrid = el('div', 'exp-grid')
       const l1 = el('label', 'toggle-card')
-      const cb1 = document.createElement('input'); cb1.type = 'checkbox'; cb1.checked = leaveBehind
+      const cb1 = document.createElement('input'); cb1.type = 'checkbox'; cb1.checked = leaveBehind; cb1.disabled = busy
       cb1.onchange = () => { leaveBehind = cb1.checked; render() }
       const t1 = el('span')
       t1.append(el('strong', undefined, 'Leave this file behind (A)'), el('small', undefined, 'Both #4821 and #4827 lose the agreement.'))
       l1.append(cb1, t1)
       const l2 = el('label', 'toggle-card')
-      const cb2 = document.createElement('input'); cb2.type = 'checkbox'; cb2.checked = alterA
+      const cb2 = document.createElement('input'); cb2.type = 'checkbox'; cb2.checked = alterA; cb2.disabled = busy
       cb2.onchange = () => { alterA = cb2.checked; render() }
       const t2 = el('span')
       t2.append(el('strong', undefined, 'Alter a copy of A by one byte'), el('small', undefined, 'The original stays intact; the copy should fail its check.'))
@@ -357,38 +395,70 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       main.append(exp)
     }
 
+    const workspaceNav = el('nav', 'workspace-nav')
+    workspaceNav.setAttribute('aria-label', 'Workspace panels')
+    for (const [view, label] of [['inbox', 'Inbox'], ['conversation', 'Conversation'], ['evidence', 'Evidence']] as const) {
+      const tab = el('button', 'workspace-tab' + (workspaceView === view ? ' active' : ''), label)
+      tab.type = 'button'
+      tab.setAttribute('aria-pressed', String(workspaceView === view))
+      tab.setAttribute('aria-controls', view + '-panel')
+      tab.onclick = () => { workspaceView = view; void render() }
+      workspaceNav.append(tab)
+    }
+    main.append(workspaceNav)
+
     const grid = el('div', 'grid workspace-grid')
+    grid.dataset.view = workspaceView
     const list = el('aside', 'tickets panel')
+    list.id = 'inbox-panel'
     const listHead = el('div', 'panel-title-row')
-    listHead.append(el('h3', undefined, 'Inbox'), el('span', 'count-pill', exportData.tickets.length + ' tickets'))
+    const ticketTotal = exportData.tickets.length
+    listHead.append(el('h3', undefined, 'Inbox'), el('span', 'count-pill', ticketTotal + ' tickets'))
     list.append(listHead)
+    const listCount = listHead.querySelector<HTMLElement>('.count-pill')!
     const searchWrap = el('div', 'search-wrap')
     searchWrap.append(icon('search', 'search-icon'))
     const search = document.createElement('input')
     search.type = 'search'; search.placeholder = 'Search tickets'; search.setAttribute('aria-label', 'Search tickets')
-    search.oninput = () => {
-      const q = search.value.toLowerCase()
-      for (const li of Array.from(list.querySelectorAll('li'))) {
-        li.style.display = (li.textContent ?? '').toLowerCase().includes(q) ? '' : 'none'
-      }
-    }
+    search.setAttribute('aria-controls', 'ticket-list')
+    search.value = ticketQuery
     searchWrap.append(search)
     list.append(searchWrap)
     const ul = el('ul', 'ticket-list')
+    ul.id = 'ticket-list'
     for (const t of exportData.tickets) {
       const li = el('li')
+      li.dataset.search = ('#' + t.id + ' ' + t.subject).toLowerCase()
       const b = el('button', t.id === selectedTicket ? 'ticket-btn current' : 'ticket-btn')
+      if (t.id === selectedTicket) b.setAttribute('aria-current', 'true')
       const copy = el('span', 'ticket-copy')
       copy.append(el('strong', undefined, '#' + t.id), el('span', 'sub', t.subject))
       b.append(copy)
       if (t.attachments.length) b.append(el('span', 'attach-count', String(t.attachments.length)))
-      b.onclick = () => { selectedTicket = t.id; selectedRef = null; render() }
+      b.onclick = () => { selectedTicket = t.id; selectedRef = null; workspaceView = 'conversation'; render() }
       li.append(b); ul.append(li)
     }
-    list.append(ul)
+    const emptySearch = el('p', 'ticket-search-empty')
+    emptySearch.setAttribute('role', 'status')
+    const updateSearch = () => {
+      const query = ticketQuery.trim().toLowerCase()
+      let visible = 0
+      for (const item of Array.from(ul.children) as HTMLLIElement[]) {
+        const matches = !query || (item.dataset.search ?? '').includes(query)
+        item.hidden = !matches
+        if (matches) visible++
+      }
+      listCount.textContent = query ? `${visible} of ${ticketTotal}` : `${ticketTotal} tickets`
+      emptySearch.textContent = query ? `No tickets match “${ticketQuery.trim()}”.` : ''
+      emptySearch.hidden = visible !== 0
+    }
+    search.oninput = () => { ticketQuery = search.value; updateSearch() }
+    list.append(ul, emptySearch)
+    updateSearch()
     grid.append(list)
 
     const pane = el('section', 'conversation panel')
+    pane.id = 'conversation-panel'
     const ticket = exportData.tickets.find(t => t.id === selectedTicket)
     if (ticket) {
       const ticketHead = el('div', 'ticket-head')
@@ -409,11 +479,12 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         const status = statuses.get(id) ?? 'missing'
         const isSelected = selectedRef?.ticketId === ticket.id && selectedRef?.attachmentId === id
         const row = el('button', 'file-row' + (isSelected ? ' selected' : ''))
+        row.setAttribute('aria-pressed', String(isSelected))
         row.append(icon('file', 'file-icon'))
         const fileCopy = el('span', 'file-copy')
         fileCopy.append(el('span', 'fname', ref.filename), el('span', 'file-meta', ref.local != null ? 'Local copy in export' : ref.url ? 'Remote reference' : 'No copy in export'))
         row.append(fileCopy, badge(status), icon('arrow', 'row-arrow'))
-        row.onclick = () => { selectedRef = { ticketId: ticket.id, attachmentId: id }; render() }
+        row.onclick = () => { selectedRef = { ticketId: ticket.id, attachmentId: id }; workspaceView = 'evidence'; render() }
         attachmentsBlock.append(row)
       }
       pane.append(attachmentsBlock)
@@ -421,6 +492,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     grid.append(pane)
 
     const panel = el('aside', 'evidence panel')
+    panel.id = 'evidence-panel'
     const evHead = el('div', 'panel-title-row')
     evHead.append(el('h3', undefined, 'Evidence'))
     if (selectedRef) {
@@ -481,7 +553,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   }
 
   async function startRun(cents: number) {
-    busy = true; message = ''
+    busy = true; message = ''; activity = 'Opening the fictional inbox…'
     await render()
     try {
       amount = cents
@@ -490,16 +562,16 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       manifest = await api.getManifest(creds)
       available = {}
       stage = 'inbox'
-      selectedTicket = 4821; selectedRef = null; leaveBehind = false; alterA = false
+      selectedTicket = 4821; selectedRef = null; workspaceView = 'conversation'; leaveBehind = false; alterA = false; ticketQuery = ''
       lastArtifact = null; remoteCheck = null
     } catch (e) {
-      message = e instanceof Error ? e.message : 'Could not start the run.'
-    } finally { busy = false; await render() }
+      message = e instanceof Error ? 'Could not start the rehearsal. ' + e.message : 'Could not start the rehearsal.'
+    } finally { busy = false; activity = ''; await render() }
   }
 
   async function doExport() {
     if (!creds || !exportData) return
-    busy = true; message = ''
+    busy = true; message = ''; activity = 'Exporting ticket text…'
     await render()
     try {
       available = {}
@@ -509,12 +581,12 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         }
       }
       stage = 'exported'
-    } finally { busy = false; await render() }
+    } finally { busy = false; activity = ''; await render() }
   }
 
   async function doCut() {
     if (!creds) return
-    busy = true; message = ''
+    busy = true; message = ''; activity = stage === 'rescued' ? 'Cutting source access again…' : 'Cutting source access…'
     await render()
     try {
       const result = await api.cut(creds)
@@ -533,12 +605,12 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       stage = stage === 'rescued' ? 'cut2' : 'cut'
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not cut access.'
-    } finally { busy = false; await render() }
+    } finally { busy = false; activity = ''; await render() }
   }
 
   async function doRehearse() {
     if (!creds) return
-    busy = true; message = ''
+    busy = true; message = ''; activity = 'Opening a fresh rehearsal…'
     await render()
     try {
       creds = await api.reset(creds)
@@ -550,11 +622,11 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
           if (ref.local != null) available[ref.attachmentId as AttachmentId] = new TextEncoder().encode(ref.local)
         }
       }
-      stage = 'inbox'; selectedRef = null; leaveBehind = false; alterA = false
+      stage = 'inbox'; selectedRef = null; workspaceView = 'conversation'; leaveBehind = false; alterA = false; ticketQuery = ''
       lastArtifact = null; remoteCheck = null
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not reset the run.'
-    } finally { busy = false; await render() }
+    } finally { busy = false; activity = ''; await render() }
   }
 
   function newJobId(): string {
@@ -563,7 +635,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
 
   async function doSaveLinked() {
     if (!creds || !exportData) return
-    busy = true; message = ''
+    busy = true; message = ''; activity = 'Saving linked files and checking fingerprints…'
     await render()
     const captureRevision = creds.revision
     const jobId = newJobId()
@@ -619,12 +691,12 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       lastArtifact = null; remoteCheck = null
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not save linked files.'
-    } finally { busy = false; await render() }
+    } finally { busy = false; activity = ''; await render() }
   }
 
   async function doDownload() {
     if (!creds || !exportData) return
-    busy = true; message = ''
+    busy = true; message = ''; activity = 'Building the portable archive…'
     await render()
     try {
       const fixture = fixtureFromState()
@@ -650,12 +722,12 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       }
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not build the reader.'
-    } finally { busy = false; await render() }
+    } finally { busy = false; activity = ''; await render() }
   }
 
   async function doRemoteCheck() {
     if (!creds || !lastArtifact) return
-    busy = true; message = ''
+    busy = true; message = ''; activity = 'Running the fresh browser offline check…'
     await render()
     try {
       remoteCheck = await api.runRemoteCheck(creds, lastArtifact.revision, lastArtifact.digest)
@@ -665,7 +737,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       message = e instanceof Error && /Remote check unavailable/.test(e.message)
         ? e.message
         : 'Remote check unavailable: ' + (e instanceof Error ? e.message : 'could not reach runner.')
-    } finally { busy = false; await render() }
+    } finally { busy = false; activity = ''; await render() }
   }
 
   function fixtureFromState(): Fixture {
