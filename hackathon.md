@@ -13,14 +13,14 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-15T18:27:22Z
-- **Last updated:** 2026-12-20T12:38:19Z
+- **Last updated:** 2026-12-20T12:51:05Z
 
 ## Partner evidence
 
 - **Convex:** owns per-run demo source state, exports, revocable attachments, capture jobs, artifacts, acknowledgments, and remote-check results through HTTP actions and tables (`convex/schema.ts`, `convex/demoSource.ts`, `convex/http.ts`); the earlier browser drill subscribes to live updates (`convex/drills.ts`, `src/sync.ts`)
 - **Firecrawl:** optional operator-gated internal action checks one fixed Zendesk help page for attachment-link wording through the Firecrawl v2 scrape API; a live keyed check on the dev deployment succeeded at 2026-12-20T08:02:54Z and saved the excerpt, operator mode is disabled afterward, and tests mock the provider (`convex/source.ts`, `tests/source.test.ts`)
 - **Daytona:** optional sandbox action runs the fixed Playwright offline reader check through the `@daytona/sdk` v0 namespace and stores checks, attempted requests, and a screenshot through Convex; live checks passed on the dev deployment through both the HTTP API and browser UI (`convex/remoteCheck.ts`, `convex/offlineCheckScript.ts`, `package.json`)
-- **Sentry:** browser SDK captures errors, tracing, logs, and Session Replay; production test error `EXIT-DRILL-2` arrived with a readable source-mapped stack trace and replay, and the Vite build uploads hidden source maps (`src/sentry.ts`, `src/main.ts`, `vite.config.ts`, `package.json`)
+- **Sentry:** browser SDK captures errors, tracing, logs, Session Replay, and the User Feedback widget; production test error `EXIT-DRILL-2` arrived with a readable source-mapped stack trace and replay, feedback reached Sentry as `EXIT-DRILL-3`, and the Vite build uploads hidden source maps and associates commits with release `exit-drill@1.0.0` (`src/sentry.ts`, `src/main.ts`, `vite.config.ts`, `package.json`)
 
 ## Log
 
@@ -76,4 +76,4 @@ Added an explicit source-state indicator, an original-export-versus-rescued-arch
 
 ### 2026-12-20 - sentry monitoring
 
-Added the Sentry browser SDK with error capture, tracing, logs, and Session Replay, initialized before the app mounts (`src/sentry.ts`, `src/main.ts`). Configured the Vite build to upload hidden source maps and associate them with release `exit-drill@1.0.0` (`vite.config.ts`), set production DSN and auth token on Vercel, and allowed `sentry-trace` and `baggage` headers in the Convex and local source CORS responses (`convex/http.ts`, `server/http.ts`). Confirmed a real local browser error reached Sentry as `EXIT-DRILL-1`, and a production browser error reached Sentry as `EXIT-DRILL-2` with a readable source-mapped stack trace and replay; the temporary error trigger was removed and the live flow smoke passed.
+Added the Sentry browser SDK with error capture, tracing, logs, and Session Replay, initialized before the app mounts (`src/sentry.ts`, `src/main.ts`). Configured the Vite build to upload hidden source maps and associate them with release `exit-drill@1.0.0` (`vite.config.ts`), set production DSN and auth token on Vercel, and allowed `sentry-trace` and `baggage` headers in the Convex and local source CORS responses (`convex/http.ts`, `server/http.ts`). Confirmed a real local browser error reached Sentry as `EXIT-DRILL-1`, and a production browser error reached Sentry as `EXIT-DRILL-2` with a readable source-mapped stack trace and replay; the temporary error trigger was removed and the live flow smoke passed. Resolved both test issues, enabled the Sentry Feedback widget and verified a submission reached Sentry as `EXIT-DRILL-3`, associated the git commit history with release `exit-drill@1.0.0`, and recorded a production deploy (`src/sentry.ts`, `vite.config.ts`).

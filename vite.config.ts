@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
             project: env.SENTRY_PROJECT || 'exit-drill',
             authToken,
             telemetry: false,
-            release: { name: 'exit-drill@1.0.0', inject: false },
+            release: { name: 'exit-drill@1.0.0', inject: false, setCommits: { auto: true } },
           })]
         : []),
     ],

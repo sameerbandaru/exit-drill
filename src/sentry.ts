@@ -13,6 +13,7 @@ export function initSentry(): void {
     integrations: [
       Sentry.browserTracingIntegration(),
       Sentry.replayIntegration({ maskAllText: true, blockAllMedia: true }),
+      Sentry.feedbackIntegration({ colorScheme: 'system' }),
     ],
     tracesSampleRate: import.meta.env.PROD ? 0.1 : 1.0,
     tracePropagationTargets: ['localhost', /^https:\/\/exuberant-turtle-107\.convex\.site/],

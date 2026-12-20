@@ -84,7 +84,7 @@ npm run test:offline
 
 ## Monitoring
 
-`src/sentry.ts` initializes Sentry when `VITE_SENTRY_DSN` is set, capturing browser errors, tracing, logs, and Session Replay. Production builds upload hidden source maps for release `exit-drill@1.0.0` when `SENTRY_AUTH_TOKEN` is set (`SENTRY_ORG=sk-ux`, `SENTRY_PROJECT=exit-drill` defaults in `vite.config.ts`). Convex HTTP CORS allows the `sentry-trace` and `baggage` headers used for trace propagation.
+`src/sentry.ts` initializes Sentry when `VITE_SENTRY_DSN` is set, capturing browser errors, tracing, logs, Session Replay, and the User Feedback widget. Production builds upload hidden source maps for release `exit-drill@1.0.0` and associate commits when `SENTRY_AUTH_TOKEN` is set (`SENTRY_ORG=sk-ux`, `SENTRY_PROJECT=exit-drill` defaults in `vite.config.ts`). Convex HTTP CORS allows the `sentry-trace` and `baggage` headers used for trace propagation.
 
 ## Tests and scripts
 
