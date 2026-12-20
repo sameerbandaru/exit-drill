@@ -7,3 +7,6 @@ dist/
 coverage/
 test-results/
 ENTRY-DRAFT.md
+
+artifacts/
+scripts/make-reader.mjs

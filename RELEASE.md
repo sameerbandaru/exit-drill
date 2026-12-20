@@ -1,6 +1,6 @@
 # Exit Drill release gates
 
-**Verified locally, not published.** Convex ran locally; Chrome checks and 27 automated tests passed. The shared drill uses synthetic files only. The separate Compare your files utility checks local files in the browser, not in the shared ledger. It does not establish which file is original. A different browser key is not proof of a second person. A recorded state is not proof that an export was inspected.
+**Verified locally, not published.** Convex ran locally; Chrome checks and 33 automated tests passed. The shared drill uses synthetic files only. The separate Compare your files utility checks local files in the browser, not in the shared ledger. It does not establish which file is original. A different browser key is not proof of a second person. A recorded state is not proof that an export was inspected.
 
 ## Before opening the anonymous demo
 
