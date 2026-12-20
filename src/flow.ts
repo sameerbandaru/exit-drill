@@ -4,6 +4,7 @@
 import { DemoApi, type ManifestEntry, type RunCredentials, type TicketExport } from './demo-api'
 import { alterOneByte, formatUsd, PRESET_AMOUNTS, sha256, type AttachmentId, type Fixture, type RefStatus } from './fixture'
 import { buildReader } from './reader'
+import { mountPrivateInspector } from './private-inspector'
 
 type Stage = 'start' | 'inbox' | 'exported' | 'cut' | 'rescued' | 'cut2'
 
@@ -116,6 +117,14 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       rand.onclick = () => startRun(1000 + Math.floor(Math.random() * 400) * 100)
       row.append(rand)
       start.append(row)
+      const privateBtn = el('button', 'secondary', 'Check my export privately')
+      privateBtn.onclick = () => {
+        const host = el('div', 'private-host')
+        wrap.replaceChildren()
+        wrap.append(host)
+        mountPrivateInspector(host)
+      }
+      start.append(privateBtn)
       wrap.append(start)
       root.append(wrap)
       return
