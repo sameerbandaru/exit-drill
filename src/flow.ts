@@ -16,11 +16,74 @@ const STATUS_LABEL: Record<RefStatus, string> = {
   'link-only': 'Link only',
 }
 
+const STATUS_HELP: Record<RefStatus, string> = {
+  matched: 'The recovered bytes match the manifest fingerprint.',
+  differs: 'The recovered bytes differ from the manifest fingerprint.',
+  missing: 'No copy is in the archive, and the source cannot serve one.',
+  unverified: 'A local copy exists, but there is no historical fingerprint yet.',
+  'link-only': 'The export holds a remote reference, not a saved copy.',
+}
+
+const STAGE_COPY: Record<Exclude<Stage, 'start'>, { step: number; title: string; help: string }> = {
+  inbox: {
+    step: 1,
+    title: 'Export the tickets',
+    help: 'Export saves ticket text and remote references. The agreement itself is still only a link.',
+  },
+  exported: {
+    step: 2,
+    title: 'Cut access to the demo source',
+    help: 'The help desk goes offline. Watch what survives in the export.',
+  },
+  cut: {
+    step: 3,
+    title: 'Rehearse with linked files saved',
+    help: 'Start a fresh run with access restored, then choose Save linked files.',
+  },
+  rescued: {
+    step: 3,
+    title: 'Cut access again, then download the archive',
+    help: 'The rescued copy should survive the second cut. Then download the portable reader.',
+  },
+  cut2: {
+    step: 4,
+    title: 'Download and verify offline',
+    help: 'Download the archive, open it with Wi-Fi off, or run the fresh browser offline check.',
+  },
+}
+
+const STEPS = [
+  { n: 1, label: 'Export' },
+  { n: 2, label: 'Cut access' },
+  { n: 3, label: 'Rescue files' },
+  { n: 4, label: 'Verify offline' },
+]
+
+const ICONS = {
+  brand: '<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M0 0h23v7H7v18h16v7H0zM10 13h12V8l10 8-10 8v-5H10z"/></svg>',
+  ticket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 2.8 7.8 7 10 4.2-2.2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 4 3 20h18z"/><path d="M12 9v5m0 3v.2"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5"/></svg>',
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag)
   if (cls) n.className = cls
   if (text != null) n.textContent = text
   return n
+}
+
+function icon(name: keyof typeof ICONS, cls?: string): HTMLElement {
+  const span = el('span', 'icon' + (cls ? ' ' + cls : ''))
+  span.innerHTML = ICONS[name]
+  return span
+}
+
+function badge(status: RefStatus): HTMLElement {
+  return el('span', 'badge ' + status, STATUS_LABEL[status])
 }
 
 export function mountFlow(root: HTMLElement, apiBase: string) {
@@ -92,140 +155,328 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     }
   }
 
+  function header(showCase: boolean): HTMLElement {
+    const head = el('header', 'app-header')
+    const brand = el('div', 'brand')
+    brand.append(icon('brand', 'brand-mark'))
+    const word = el('div', 'brand-copy')
+    word.append(el('strong', undefined, 'Exit Drill'), el('span', undefined, 'Help desk exit rehearsal'))
+    brand.append(word)
+    head.append(brand)
+    const meta = el('div', 'header-meta')
+    meta.append(el('span', 'tag', 'Synthetic workspace'))
+    if (showCase && creds) {
+      const caseChip = el('span', 'case-chip')
+      caseChip.append(el('span', undefined, 'Case'), el('code', undefined, creds.runId))
+      meta.append(caseChip)
+    }
+    head.append(meta)
+    return head
+  }
+
+  function renderStart(wrap: HTMLElement) {
+    const hero = el('section', 'hero')
+    const copy = el('div', 'hero-copy')
+    copy.append(el('p', 'eyebrow', 'Refund dispute · Ticket #4821'))
+    copy.append(el('h1', undefined, 'Can you still settle a refund dispute after your help desk is gone?'))
+    copy.append(el('p', 'lede', 'A fictional support inbox is open. Pick a refund amount, export the tickets, then switch off the demo source and see what survives.'))
+    const points = el('div', 'hero-points')
+    for (const [n, title, body] of [
+      ['01', 'Export', 'Ticket text is saved. The agreement is only a remote link.'],
+      ['02', 'Cut access', 'Watch the link fail while the conversation stays readable.'],
+      ['03', 'Rehearse & rescue', 'Save linked files, cut again, and open the recovered agreement offline.'],
+    ]) {
+      const item = el('div', 'hero-point')
+      item.append(el('span', 'point-num', n), el('strong', undefined, title), el('p', undefined, body))
+      points.append(item)
+    }
+    copy.append(points)
+    hero.append(copy)
+
+    const panel = el('aside', 'start-panel')
+    panel.append(el('p', 'eyebrow', 'Start a rehearsal'))
+    panel.append(el('h2', undefined, 'Choose a refund amount'))
+    panel.append(el('p', 'panel-note', 'Only the signed agreement contains the exact amount. A second ticket has a same-name file with a different amount.'))
+    const row = el('div', 'amount-grid')
+    for (const preset of PRESET_AMOUNTS) {
+      const b = el('button', 'amount-btn', formatUsd(preset))
+      b.disabled = busy
+      b.onclick = () => startRun(preset)
+      row.append(b)
+    }
+    panel.append(row)
+    const rand = el('button', 'btn secondary random-btn', 'Random amount')
+    rand.disabled = busy
+    rand.onclick = () => startRun(1000 + Math.floor(Math.random() * 400) * 100)
+    panel.append(rand)
+    panel.append(el('div', 'panel-divider'))
+    const privateEntry = el('div', 'private-entry')
+    const privateCopy = el('div')
+    privateCopy.append(el('strong', undefined, 'Have your own export?'), el('p', undefined, 'Inspect a supported Zendesk export privately in your browser. Nothing is uploaded.'))
+    const privateBtn = el('button', 'btn secondary', 'Check my export privately')
+    privateBtn.onclick = () => {
+      const host = el('div', 'private-host')
+      wrap.replaceChildren(host)
+      mountPrivateInspector(host, () => { stage = 'start'; void render() })
+    }
+    privateEntry.append(privateCopy, privateBtn)
+    panel.append(privateEntry)
+    panel.append(el('p', 'privacy-note', 'Synthetic data only. No real help desk is disconnected.'))
+    hero.append(panel)
+    wrap.append(hero)
+  }
+
+  function renderRemoteCheck(check: RemoteCheck): HTMLElement {
+    const box = el('section', 'remote-check')
+    const heading = check.status === 'unavailable' ? 'Remote check unavailable' : check.label
+    const top = el('div', 'remote-head')
+    const titles = el('div')
+    titles.append(el('p', 'eyebrow', 'Second machine check'), el('h3', undefined, heading))
+    const statusText = check.status === 'passed' ? 'Passed'
+      : check.status === 'failed' ? 'Failed'
+        : check.status === 'running' ? 'Running in Daytona…'
+          : 'Unavailable'
+    const pill = el('span', 'remote-pill ' + check.status, statusText)
+    top.append(titles, pill)
+    box.append(top)
+    if (!check.isCurrent) box.append(el('p', 'historical', 'Historical run — this result belongs to an earlier revision or artifact.'))
+    box.append(el('p', 'status', 'Digest ' + check.artifactDigest.slice(0, 16) + '…'))
+    if (check.error) box.append(el('p', 'message', check.error))
+    if (check.checks.length) {
+      const ul = el('ul', 'checks')
+      for (const c of check.checks) {
+        const li = el('li', c.ok ? 'ok' : 'bad')
+        li.append(el('span', 'check-mark', c.ok ? 'PASS' : 'FAIL'), el('span', 'check-name', c.name), c.detail ? el('span', 'check-detail', c.detail) : el('span', 'check-detail', ''))
+        ul.append(li)
+      }
+      box.append(ul)
+    }
+    if (check.attemptedRequests.length) {
+      box.append(el('p', 'message', 'Attempted external requests: ' + check.attemptedRequests.join(', ')))
+    }
+    if (check.screenshotUrl) {
+      const details = el('details', 'screenshot-details')
+      details.append(el('summary', undefined, 'View screenshot from the clean offline browser context'))
+      const figure = el('figure', 'screenshot-frame')
+      const img = document.createElement('img')
+      img.src = check.screenshotUrl
+      img.alt = 'Fresh browser offline check screenshot'
+      img.className = 'screenshot'
+      figure.append(img, el('figcaption', undefined, 'Screenshot from the clean offline browser context'))
+      details.append(figure)
+      box.append(details)
+    }
+    box.append(el('p', 'muted', 'Fresh browser offline uses browser emulation in a clean context, not sandbox-wide network isolation.'))
+    return box
+  }
+
   async function render() {
     await recomputeStatuses()
     root.replaceChildren()
     const wrap = el('div', 'flow')
 
-    const header = el('header', 'flow-head')
-    header.append(el('h1', undefined, 'Exit Drill'))
-    header.append(el('span', 'tag', 'Synthetic workspace'))
-    if (creds) header.append(el('span', 'meta', 'Case ' + creds.runId))
-    wrap.append(header)
-
     if (stage === 'start') {
-      const start = el('section', 'start')
-      start.append(el('h2', undefined, 'Can you still settle a refund dispute after your help desk is gone?'))
-      start.append(el('p', undefined, 'Pick a refund amount. A fictional support inbox opens at #4821. Only the signed agreement contains the exact amount.'))
-      const row = el('div', 'amounts')
-      for (const preset of PRESET_AMOUNTS) {
-        const b = el('button', 'primary', formatUsd(preset))
-        b.disabled = busy
-        b.onclick = () => startRun(preset)
-        row.append(b)
-      }
-      const rand = el('button', 'secondary', 'Random amount')
-      rand.disabled = busy
-      rand.onclick = () => startRun(1000 + Math.floor(Math.random() * 400) * 100)
-      row.append(rand)
-      start.append(row)
-      const privateBtn = el('button', 'secondary', 'Check my export privately')
-      privateBtn.onclick = () => {
-        const host = el('div', 'private-host')
-        wrap.replaceChildren()
-        wrap.append(host)
-        mountPrivateInspector(host)
-      }
-      start.append(privateBtn)
-      wrap.append(start)
+      wrap.append(header(false))
+      renderStart(wrap)
       root.append(wrap)
       return
     }
 
+    wrap.append(header(true))
     if (!exportData) { root.append(wrap); return }
 
-    const controls = el('div', 'controls')
+    const stageCopy = STAGE_COPY[stage]
+    const main = el('main', 'workspace-shell')
+
+    const top = el('section', 'workspace-top')
+    const summary = el('div', 'run-summary')
+    const titleRow = el('div', 'run-title-row')
+    titleRow.append(el('span', 'run-label', 'Live rehearsal'), el('span', 'amount-chip', formatUsd(amount) + ' refund'))
+    summary.append(titleRow)
+    summary.append(el('h2', undefined, stageCopy.title))
+    summary.append(el('p', undefined, stageCopy.help))
+    top.append(summary)
+
+    const controls = el('div', 'run-actions')
     const addBtn = (label: string, cls: string, fn: () => void, disabled = false) => {
-      const b = el('button', cls, label)
+      const b = el('button', 'btn ' + cls, label)
       b.disabled = disabled || busy
       b.onclick = fn
       controls.append(b)
     }
     if (stage === 'inbox') addBtn('Export tickets', 'primary', doExport)
     if (stage === 'exported') addBtn('Cut access', 'primary', doCut)
-    if (stage === 'cut' || stage === 'cut2') addBtn('Rehearse again', 'primary', doRehearse)
+    if (stage === 'cut') addBtn('Rehearse again', 'primary', doRehearse)
     if (stage === 'inbox') addBtn('Save linked files', 'secondary', doSaveLinked)
     if (stage === 'rescued') addBtn('Cut access', 'primary', doCut)
-    if (stage === 'rescued' || stage === 'cut2') addBtn('Download archive', 'primary', doDownload)
+    if (stage === 'rescued') addBtn('Download archive', 'secondary', doDownload)
+    if (stage === 'cut2') addBtn('Download archive', 'primary', doDownload)
+    if (stage === 'cut2') addBtn('Rehearse again', 'secondary', doRehearse)
     if (stage === 'rescued' || stage === 'cut2') {
       addBtn('Run fresh browser offline check', 'secondary', doRemoteCheck, !lastArtifact)
     }
-    wrap.append(controls)
+    top.append(controls)
+    main.append(top)
 
-    if (message) wrap.append(el('p', 'message', message))
-    if (remoteCheck) wrap.append(renderRemoteCheck(remoteCheck))
+    const stepper = el('ol', 'stepper')
+    for (const s of STEPS) {
+      const state = s.n < stageCopy.step ? 'done' : s.n === stageCopy.step ? 'current' : 'upcoming'
+      const li = el('li', 'step ' + state)
+      li.append(el('span', 'step-num', state === 'done' ? '✓' : String(s.n)), el('span', 'step-label', s.label))
+      stepper.append(li)
+    }
+    main.append(stepper)
+
+    if (message) {
+      const notice = el('p', 'notice', message)
+      notice.setAttribute('role', 'status')
+      main.append(notice)
+    }
+    if (remoteCheck) main.append(renderRemoteCheck(remoteCheck))
 
     if (stage === 'inbox' || stage === 'rescued') {
-      const exp = el('div', 'experiments')
-      const l1 = el('label')
+      const exp = el('section', 'experiments')
+      const expHead = el('div', 'exp-head')
+      expHead.append(el('strong', undefined, 'Break the fix'), el('span', undefined, 'Change the archive before rebuilding it.'))
+      exp.append(expHead)
+      const expGrid = el('div', 'exp-grid')
+      const l1 = el('label', 'toggle-card')
       const cb1 = document.createElement('input'); cb1.type = 'checkbox'; cb1.checked = leaveBehind
       cb1.onchange = () => { leaveBehind = cb1.checked; render() }
-      l1.append(cb1, document.createTextNode(' Leave this file behind (A)'))
-      const l2 = el('label')
+      const t1 = el('span')
+      t1.append(el('strong', undefined, 'Leave this file behind (A)'), el('small', undefined, 'Both #4821 and #4827 lose the agreement.'))
+      l1.append(cb1, t1)
+      const l2 = el('label', 'toggle-card')
       const cb2 = document.createElement('input'); cb2.type = 'checkbox'; cb2.checked = alterA
       cb2.onchange = () => { alterA = cb2.checked; render() }
-      l2.append(cb2, document.createTextNode(' Alter a copy of A by one byte'))
-      exp.append(l1, l2)
-      wrap.append(exp)
+      const t2 = el('span')
+      t2.append(el('strong', undefined, 'Alter a copy of A by one byte'), el('small', undefined, 'The original stays intact; the copy should fail its check.'))
+      l2.append(cb2, t2)
+      expGrid.append(l1, l2)
+      exp.append(expGrid)
+      main.append(exp)
     }
 
-    const grid = el('div', 'grid')
-    const list = el('aside', 'tickets')
+    const grid = el('div', 'grid workspace-grid')
+    const list = el('aside', 'tickets panel')
+    const listHead = el('div', 'panel-title-row')
+    listHead.append(el('h3', undefined, 'Inbox'), el('span', 'count-pill', exportData.tickets.length + ' tickets'))
+    list.append(listHead)
+    const searchWrap = el('div', 'search-wrap')
+    searchWrap.append(icon('search', 'search-icon'))
     const search = document.createElement('input')
-    search.type = 'search'; search.placeholder = 'Search tickets'
+    search.type = 'search'; search.placeholder = 'Search tickets'; search.setAttribute('aria-label', 'Search tickets')
     search.oninput = () => {
       const q = search.value.toLowerCase()
       for (const li of Array.from(list.querySelectorAll('li'))) {
         li.style.display = (li.textContent ?? '').toLowerCase().includes(q) ? '' : 'none'
       }
     }
-    list.append(search)
-    const ul = el('ul')
+    searchWrap.append(search)
+    list.append(searchWrap)
+    const ul = el('ul', 'ticket-list')
     for (const t of exportData.tickets) {
       const li = el('li')
-      const b = el('button', t.id === selectedTicket ? 'current' : '')
-      b.append(el('strong', undefined, '#' + t.id), el('span', 'sub', ' ' + t.subject))
+      const b = el('button', t.id === selectedTicket ? 'ticket-btn current' : 'ticket-btn')
+      const copy = el('span', 'ticket-copy')
+      copy.append(el('strong', undefined, '#' + t.id), el('span', 'sub', t.subject))
+      b.append(copy)
+      if (t.attachments.length) b.append(el('span', 'attach-count', String(t.attachments.length)))
       b.onclick = () => { selectedTicket = t.id; selectedRef = null; render() }
       li.append(b); ul.append(li)
     }
     list.append(ul)
     grid.append(list)
 
-    const pane = el('section', 'conversation')
+    const pane = el('section', 'conversation panel')
     const ticket = exportData.tickets.find(t => t.id === selectedTicket)
     if (ticket) {
-      pane.append(el('h2', undefined, '#' + ticket.id + ' ' + ticket.subject))
+      const ticketHead = el('div', 'ticket-head')
+      const ticketTitle = el('div')
+      ticketTitle.append(el('p', 'eyebrow', 'Ticket #' + ticket.id), el('h2', undefined, ticket.subject))
+      ticketHead.append(ticketTitle, el('span', 'synthetic-chip', 'Fictional record'))
+      pane.append(ticketHead)
       pane.append(el('p', 'text', ticket.text))
+      const attachmentsBlock = el('div', 'attachments-block')
+      const attLabel = el('div', 'section-label')
+      attLabel.append(el('span', undefined, 'Attachments'), el('span', 'count-pill', String(ticket.attachments.length)))
+      attachmentsBlock.append(attLabel)
+      if (!ticket.attachments.length) {
+        attachmentsBlock.append(el('p', 'empty-inline', 'No attachment on this ticket.'))
+      }
       for (const ref of ticket.attachments) {
         const id = ref.attachmentId as AttachmentId
         const status = statuses.get(id) ?? 'missing'
-        const row = el('button', 'file-row')
-        row.append(el('span', 'fname', ref.filename), el('span', 'badge ' + status, STATUS_LABEL[status]))
+        const isSelected = selectedRef?.ticketId === ticket.id && selectedRef?.attachmentId === id
+        const row = el('button', 'file-row' + (isSelected ? ' selected' : ''))
+        row.append(icon('file', 'file-icon'))
+        const fileCopy = el('span', 'file-copy')
+        fileCopy.append(el('span', 'fname', ref.filename), el('span', 'file-meta', ref.local != null ? 'Local copy in export' : ref.url ? 'Remote reference' : 'No copy in export'))
+        row.append(fileCopy, badge(status), icon('arrow', 'row-arrow'))
         row.onclick = () => { selectedRef = { ticketId: ticket.id, attachmentId: id }; render() }
-        pane.append(row)
+        attachmentsBlock.append(row)
       }
+      pane.append(attachmentsBlock)
     }
     grid.append(pane)
 
-    const panel = el('aside', 'evidence')
-    panel.append(el('h3', undefined, 'Evidence'))
+    const panel = el('aside', 'evidence panel')
+    const evHead = el('div', 'panel-title-row')
+    evHead.append(el('h3', undefined, 'Evidence'))
+    if (selectedRef) {
+      const selectedStatus = statuses.get(selectedRef.attachmentId) ?? 'missing'
+      evHead.append(badge(selectedStatus))
+    }
+    panel.append(evHead)
     if (selectedRef) {
       const id = selectedRef.attachmentId
       const ref = exportData.tickets.flatMap(t => t.attachments).find(r => r.attachmentId === id)
       const bytes = available[id]
-      panel.append(el('p', undefined, 'File: ' + (ref?.filename ?? id)))
-      panel.append(el('p', undefined, 'Source: ' + (ref?.url ? 'remote reference' : 'local only')))
-      if (bytes) panel.append(el('pre', 'preview', new TextDecoder().decode(bytes)))
-      else panel.append(el('p', 'fail', 'This link fails. The agreement still lives in the old help desk.'))
+      const status = statuses.get(id) ?? 'missing'
+      const fileCard = el('div', 'evidence-file')
+      fileCard.append(icon('file', 'file-icon'))
+      const fc = el('div')
+      fc.append(el('strong', 'fname', ref?.filename ?? id), el('span', 'file-meta', ref?.url ? 'Remote reference' : 'Local copy only'))
+      fileCard.append(fc)
+      panel.append(fileCard)
+      const statusNote = el('div', 'status-note ' + status)
+      statusNote.append(icon(status === 'matched' ? 'shield' : 'alert', 'status-icon'), el('p', undefined, STATUS_HELP[status]))
+      panel.append(statusNote)
+      if (bytes) {
+        const previewWrap = el('div', 'preview-wrap')
+        previewWrap.append(el('div', 'section-label', 'Recovered bytes'))
+        previewWrap.append(el('pre', 'preview', new TextDecoder().decode(bytes)))
+        panel.append(previewWrap)
+      } else {
+        const fail = el('div', 'fail-panel')
+        fail.append(icon('alert', 'fail-icon'), el('strong', undefined, 'This link fails.'), el('p', undefined, 'The agreement still lives in the old help desk.'))
+        panel.append(fail)
+      }
     } else {
-      panel.append(el('p', 'muted', 'Select an attachment to inspect it.'))
+      const empty = el('div', 'empty-state')
+      empty.append(icon('file', 'empty-icon'), el('strong', undefined, 'Select an attachment'), el('p', undefined, 'Choose a file in the conversation to inspect its source, status, and recovered bytes.'))
+      panel.append(empty)
+      const legend = el('div', 'legend')
+      legend.append(el('div', 'section-label', 'Status key'))
+      for (const s of ['matched', 'link-only', 'missing', 'unverified', 'differs'] as RefStatus[]) {
+        const row = el('div', 'legend-row')
+        row.append(badge(s), el('span', undefined, STATUS_HELP[s]))
+        legend.append(row)
+      }
+      panel.append(legend)
     }
     grid.append(panel)
-    wrap.append(grid)
+    main.append(grid)
 
     const c = counts()
-    wrap.append(el('p', 'counts', `${c.readableTickets} readable tickets · ${c.attachmentReferences} references · ${c.uniqueAttachments} unique files · ${c.matched} matched · ${c.linkOnly} link only · ${c.missing} missing · ${c.unverified} unverified`))
+    const statusBar = el('section', 'status-bar')
+    const statusLabel = el('div', 'status-label')
+    statusLabel.append(icon('shield', 'status-bar-icon'), el('strong', undefined, 'Archive status'))
+    statusBar.append(statusLabel)
+    statusBar.append(el('p', 'counts', `${c.readableTickets} readable tickets · ${c.attachmentReferences} references · ${c.uniqueAttachments} unique files · ${c.matched} matched · ${c.linkOnly} link only · ${c.missing} missing · ${c.unverified} unverified`))
+    main.append(statusBar)
 
+    wrap.append(main)
     root.append(wrap)
   }
 
@@ -415,38 +666,6 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         ? e.message
         : 'Remote check unavailable: ' + (e instanceof Error ? e.message : 'could not reach runner.')
     } finally { busy = false; await render() }
-  }
-
-  function renderRemoteCheck(check: RemoteCheck): HTMLElement {
-    const box = el('section', 'remote-check')
-    const heading = check.status === 'unavailable' ? 'Remote check unavailable' : check.label
-    box.append(el('h3', undefined, heading))
-    if (!check.isCurrent) box.append(el('p', 'historical', 'Historical run — this result belongs to an earlier revision or artifact.'))
-    const statusText = check.status === 'passed' ? 'Passed'
-      : check.status === 'failed' ? 'Failed'
-        : check.status === 'running' ? 'Running in Daytona…'
-          : 'Remote check unavailable'
-    box.append(el('p', 'status', statusText + ' · digest ' + check.artifactDigest.slice(0, 16) + '…'))
-    if (check.error) box.append(el('p', 'message', check.error))
-    if (check.checks.length) {
-      const ul = el('ul', 'checks')
-      for (const c of check.checks) {
-        ul.append(el('li', c.ok ? 'ok' : 'bad', (c.ok ? 'PASS ' : 'FAIL ') + c.name + (c.detail ? ' — ' + c.detail : '')))
-      }
-      box.append(ul)
-    }
-    if (check.attemptedRequests.length) {
-      box.append(el('p', 'message', 'Attempted external requests: ' + check.attemptedRequests.join(', ')))
-    }
-    if (check.screenshotUrl) {
-      const img = document.createElement('img')
-      img.src = check.screenshotUrl
-      img.alt = 'Fresh browser offline check screenshot'
-      img.className = 'screenshot'
-      box.append(img)
-    }
-    box.append(el('p', 'muted', 'Fresh browser offline uses browser emulation in a clean context, not sandbox-wide network isolation.'))
-    return box
   }
 
   function fixtureFromState(): Fixture {

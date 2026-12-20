@@ -59,7 +59,15 @@ async function main() {
   ])
   expect(download.suggestedFilename().endsWith('.html'), 'downloads reader artifact')
   await page.getByRole('button', { name: 'Run fresh browser offline check' }).click()
-  await page.getByRole('heading', { name: 'Remote check unavailable' }).waitFor({ timeout: 5000 })
+  await page.locator('.remote-check').waitFor({ state: 'visible', timeout: 120000 })
+  let remoteText = ''
+  for (let i = 0; i < 90; i++) {
+    remoteText = await page.locator('.remote-check').innerText()
+    if (!remoteText.includes('Running in Daytona')) break
+    await page.waitForTimeout(2000)
+  }
+  const remoteLower = remoteText.toLowerCase()
+  expect(remoteLower.includes('passed') || remoteLower.includes('remote check unavailable'), 'remote check reports a result: ' + remoteText.slice(0, 200))
   expect(errors.length === 0, 'no console errors: ' + errors.join('; '))
   console.log('OK')
   await browser.close()

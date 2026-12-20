@@ -24,11 +24,22 @@ async function hashFile(file: File): Promise<string> {
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
 }
 
-export function mountPrivateInspector(root: HTMLElement) {
+export function mountPrivateInspector(root: HTMLElement, onBack?: () => void) {
   root.replaceChildren()
   const wrap = el('div', 'private')
-  wrap.append(el('h2', undefined, 'Check my export privately'))
-  wrap.append(el('p', 'muted', 'Runs in your browser. Nothing is uploaded. Supported: Zendesk NDJSON (one ticket object per line) and JSON ticket arrays or { tickets: [...] } objects covered by the fixtures. Unsupported records and malformed lines are counted. A downloaded report contains filenames and hashes, so keep it private.'))
+  const top = el('div', 'private-top')
+  const brand = el('div', 'private-brand')
+  brand.innerHTML = '<span class="icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M0 0h23v7H7v18h16v7H0zM10 13h12V8l10 8-10 8v-5H10z"/></svg></span>'
+  brand.append(document.createTextNode('Exit Drill'))
+  const back = el('button', 'btn secondary', 'Back to drill')
+  back.onclick = () => { if (onBack) onBack() }
+  top.append(brand, back)
+  wrap.append(top)
+
+  const card = el('div', 'private-card')
+  card.append(el('p', 'eyebrow', 'Private check · This device only'))
+  card.append(el('h2', undefined, 'Check my export privately'))
+  card.append(el('p', 'muted', 'Runs in your browser. Nothing is uploaded. Supported: Zendesk NDJSON (one ticket object per line) and JSON ticket arrays or { tickets: [...] } objects covered by the fixtures. Unsupported records and malformed lines are counted. A downloaded report contains filenames and hashes, so keep it private.'))
 
   const exportInput = document.createElement('input')
   exportInput.type = 'file'
@@ -45,20 +56,21 @@ export function mountPrivateInspector(root: HTMLElement) {
     l.append(el('span', 'field-label', label), input, el('span', 'field-hint', hint))
     return l
   }
-  wrap.append(mk('1. Ticket export (NDJSON or JSON)', exportInput, 'Up to 50 MB. Parsed on this device in bounded chunks.'))
-  wrap.append(mk('2. Attachment folder (optional)', filesInput, 'Up to 100 unpacked files and 50 MB total. Matched by attachment ID, never by filename alone.'))
-  wrap.append(mk('3. Prior manifest (optional)', manifestInput, 'JSON map of attachment ID or filename to SHA-256. Without one, a new hash is only a baseline for later.'))
+  card.append(mk('1. Ticket export (NDJSON or JSON)', exportInput, 'Up to 50 MB. Parsed on this device in bounded chunks.'))
+  card.append(mk('2. Attachment folder (optional)', filesInput, 'Up to 100 unpacked files and 50 MB total. Matched by attachment ID, never by filename alone.'))
+  card.append(mk('3. Prior manifest (optional)', manifestInput, 'JSON map of attachment ID or filename to SHA-256. Without one, a new hash is only a baseline for later.'))
 
   const actions = el('div', 'actions')
-  const run = el('button', 'primary', 'Inspect export')
-  const cancel = el('button', 'secondary', 'Cancel')
+  const run = el('button', 'btn primary', 'Inspect export')
+  const cancel = el('button', 'btn secondary', 'Cancel')
   cancel.hidden = true
   actions.append(run, cancel)
-  const reportBtn = el('button', 'secondary', 'Save report')
+  const reportBtn = el('button', 'btn secondary', 'Save report')
   reportBtn.hidden = true
   const status = el('p', 'status')
   const out = el('div', 'report')
-  wrap.append(actions, reportBtn, status, out)
+  card.append(actions, reportBtn, status, out)
+  wrap.append(card)
   root.append(wrap)
 
   let lastReport: ReturnType<typeof inspectExport> | null = null
@@ -160,9 +172,13 @@ function renderReport(report: ReturnType<typeof inspectExport>, out: HTMLElement
     out.append(el('p', 'muted', `Parse: ${report.parse.malformedLines} malformed lines, ${report.parse.unknownRecords} unknown records, ${report.parse.omittedComments} tickets with omitted comments.`))
   }
   const table = el('table')
+  const thead = el('thead')
   const head = el('tr')
   for (const h of ['Ticket', 'File', 'Status', 'Associated by', 'Hash']) head.append(el('th', undefined, h))
-  table.append(head)
+  thead.append(head)
+  table.append(thead)
+  const tbody = el('tbody')
+  table.append(tbody)
   for (const t of report.tickets) {
     for (const r of t.refs) {
       const tr = el('tr')
@@ -173,7 +189,7 @@ function renderReport(report: ReturnType<typeof inspectExport>, out: HTMLElement
         el('td', undefined, r.association),
         el('td', 'hash', r.hash ? r.hash.slice(0, 16) + '…' : '—'),
       )
-      table.append(tr)
+      tbody.append(tr)
     }
   }
   out.append(table)

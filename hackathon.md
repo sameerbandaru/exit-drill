@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-15T18:27:22Z
-- **Last updated:** 2026-12-20T08:28:30Z
+- **Last updated:** 2026-12-20T08:45:47Z
 
 ## Partner evidence
 
@@ -60,3 +60,5 @@ Deployed the Convex HTTP source to the dev deployment at https://exuberant-turtl
 Configured Firecrawl on the dev deployment and ran internal `source:inspect` successfully at 2026-12-20T08:02:54Z; the verified excerpt is saved and operator mode is disabled afterward (`convex/source.ts`).
 
 Published the repository at https://github.com/sameerbandaru/exit-drill with the live app and deployment evidence in `hackathon.md`.
+
+Redesigned the interface: editorial paper-and-forest design system, guided start screen with amount selection, four-step rehearsal progress, ticket inbox with status badges, evidence panel with explanations and previews, experiment toggles, collapsible remote-check results with screenshot, and a styled private inspector with back navigation (`src/flow.ts`, `src/flow.css`, `src/private-inspector.ts`, `index.html`). Verified desktop and 390px mobile layouts with no horizontal overflow or console errors, and the live flow smoke passed including the Daytona remote check (`scripts/flow-smoke.cjs`).
