@@ -1,7 +1,16 @@
 // Private export inspector UI. Everything runs in the browser; nothing is
-// uploaded. Files are read locally and never sent anywhere.
+// uploaded. Files are read locally in a worker and never sent anywhere.
 
-import { inspectExport, parseExport, type LocalFile } from './export-inspector'
+import {
+  EXPORT_LIMITS,
+  ExportCancelledError,
+  inspectExport,
+  type LocalFile,
+} from './export-inspector'
+import { parseExportFile, type WorkerParseHandle } from './export-worker-client'
+
+const MAX_LOCAL_FILES = 100
+const MAX_LOCAL_BYTES = 50_000_000
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag)
@@ -19,7 +28,7 @@ export function mountPrivateInspector(root: HTMLElement) {
   root.replaceChildren()
   const wrap = el('div', 'private')
   wrap.append(el('h2', undefined, 'Check my export privately'))
-  wrap.append(el('p', 'muted', 'Runs in your browser. Nothing is uploaded. Supported: Zendesk NDJSON and the JSON ticket export forms covered by the fixtures. A downloaded report contains filenames and hashes, so keep it private.'))
+  wrap.append(el('p', 'muted', 'Runs in your browser. Nothing is uploaded. Supported: Zendesk NDJSON (one ticket object per line) and JSON ticket arrays or { tickets: [...] } objects covered by the fixtures. Unsupported records and malformed lines are counted. A downloaded report contains filenames and hashes, so keep it private.'))
 
   const exportInput = document.createElement('input')
   exportInput.type = 'file'
@@ -36,44 +45,82 @@ export function mountPrivateInspector(root: HTMLElement) {
     l.append(el('span', 'field-label', label), input, el('span', 'field-hint', hint))
     return l
   }
-  wrap.append(mk('1. Ticket export (NDJSON or JSON)', exportInput, 'The file Zendesk gave you. Parsed on this device.'))
-  wrap.append(mk('2. Attachment folder (optional)', filesInput, 'Unpacked files. Matched by attachment ID, never by filename alone.'))
+  wrap.append(mk('1. Ticket export (NDJSON or JSON)', exportInput, 'Up to 50 MB. Parsed on this device in bounded chunks.'))
+  wrap.append(mk('2. Attachment folder (optional)', filesInput, 'Up to 100 unpacked files and 50 MB total. Matched by attachment ID, never by filename alone.'))
   wrap.append(mk('3. Prior manifest (optional)', manifestInput, 'JSON map of attachment ID or filename to SHA-256. Without one, a new hash is only a baseline for later.'))
 
+  const actions = el('div', 'actions')
   const run = el('button', 'primary', 'Inspect export')
+  const cancel = el('button', 'secondary', 'Cancel')
+  cancel.hidden = true
+  actions.append(run, cancel)
   const reportBtn = el('button', 'secondary', 'Save report')
   reportBtn.hidden = true
   const status = el('p', 'status')
   const out = el('div', 'report')
-  wrap.append(run, reportBtn, status, out)
+  wrap.append(actions, reportBtn, status, out)
   root.append(wrap)
 
   let lastReport: ReturnType<typeof inspectExport> | null = null
+  let activeHandle: WorkerParseHandle | null = null
+  let cancelRequested = false
+
+  cancel.onclick = () => {
+    cancelRequested = true
+    activeHandle?.cancel()
+  }
 
   run.onclick = async () => {
     status.textContent = ''
     out.replaceChildren()
     reportBtn.hidden = true
+    cancelRequested = false
     const expFile = exportInput.files?.[0]
     if (!expFile) { status.textContent = 'Choose a ticket export first.'; return }
-    if (expFile.size > 50_000_000) { status.textContent = 'Export is larger than 50 MB; split it first.'; return }
+    if (expFile.size > EXPORT_LIMITS.maxBytes) {
+      status.textContent = 'Export is larger than 50 MB; split it first.'
+      return
+    }
+    const localFilesChosen = Array.from(filesInput.files ?? [])
+    if (localFilesChosen.length > MAX_LOCAL_FILES) {
+      status.textContent = `Choose at most ${MAX_LOCAL_FILES} local attachment files.`
+      return
+    }
+    const localBytes = localFilesChosen.reduce((sum, f) => sum + f.size, 0)
+    if (localBytes > MAX_LOCAL_BYTES) {
+      status.textContent = 'The local attachment files total more than 50 MB.'
+      return
+    }
+
     run.disabled = true
+    cancel.hidden = false
     status.textContent = 'Reading the export…'
     try {
-      const text = await expFile.text()
-      const parsed = parseExport(text)
+      const handle = parseExportFile(
+        expFile,
+        { ...EXPORT_LIMITS },
+        bytes => {
+          if (!cancelRequested) status.textContent = `Reading the export… ${Math.round(bytes / 1024)} KB`
+        },
+      )
+      activeHandle = handle
+      const parsed = await handle.promise
+      activeHandle = null
+      if (cancelRequested) throw new ExportCancelledError()
 
       const localFiles: LocalFile[] = []
-      for (const f of Array.from(filesInput.files ?? [])) {
-        if (f.size > 50_000_000) continue
+      for (const f of localFilesChosen) {
+        if (cancelRequested) throw new ExportCancelledError()
         localFiles.push({ name: f.name, size: f.size, hash: await hashFile(f) })
       }
+      if (cancelRequested) throw new ExportCancelledError()
 
       let prior: Record<string, string> = {}
       const mf = manifestInput.files?.[0]
       if (mf) {
         try { prior = JSON.parse(await mf.text()) as Record<string, string> } catch { status.textContent = 'Prior manifest was not valid JSON; ignoring it.' }
       }
+      if (cancelRequested) throw new ExportCancelledError()
 
       const report = inspectExport(parsed, localFiles, prior)
       lastReport = report
@@ -81,8 +128,16 @@ export function mountPrivateInspector(root: HTMLElement) {
       reportBtn.hidden = false
       status.textContent = parsed.errors.length ? parsed.errors.join(' ') : 'Done. Nothing left this browser.'
     } catch (e) {
-      status.textContent = e instanceof Error ? e.message : 'Could not inspect the export.'
+      if (e instanceof ExportCancelledError || cancelRequested) {
+        status.textContent = 'Cancelled. Nothing was uploaded.'
+        reportBtn.hidden = true
+        lastReport = null
+      } else {
+        status.textContent = e instanceof Error ? e.message : 'Could not inspect the export.'
+      }
     } finally {
+      activeHandle = null
+      cancel.hidden = true
       run.disabled = false
     }
   }

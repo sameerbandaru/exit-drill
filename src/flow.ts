@@ -1,7 +1,7 @@
 // The visitor flow: inbox -> export -> cut access -> rehearse -> rescue -> compare.
 // All ticket and file text is rendered with textContent so it stays inert.
 
-import { DemoApi, type ManifestEntry, type RunCredentials, type TicketExport } from './demo-api'
+import { DemoApi, type CaptureResultStatus, type ManifestEntry, type RemoteCheck, type RunCredentials, type TicketExport } from './demo-api'
 import { alterOneByte, formatUsd, PRESET_AMOUNTS, sha256, type AttachmentId, type Fixture, type RefStatus } from './fixture'
 import { buildReader } from './reader'
 import { mountPrivateInspector } from './private-inspector'
@@ -38,6 +38,8 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   let busy = false
   let message = ''
   let statuses = new Map<AttachmentId, RefStatus>()
+  let lastArtifact: { revision: number; digest: string; filename: string } | null = null
+  let remoteCheck: RemoteCheck | null = null
 
   function baselineOf(id: AttachmentId): string | null {
     return manifest.find(m => m.attachmentId === id)?.baseline ?? null
@@ -145,9 +147,13 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     if (stage === 'inbox') addBtn('Save linked files', 'secondary', doSaveLinked)
     if (stage === 'rescued') addBtn('Cut access', 'primary', doCut)
     if (stage === 'rescued' || stage === 'cut2') addBtn('Download archive', 'primary', doDownload)
+    if (stage === 'rescued' || stage === 'cut2') {
+      addBtn('Run fresh browser offline check', 'secondary', doRemoteCheck, !lastArtifact)
+    }
     wrap.append(controls)
 
     if (message) wrap.append(el('p', 'message', message))
+    if (remoteCheck) wrap.append(renderRemoteCheck(remoteCheck))
 
     if (stage === 'inbox' || stage === 'rescued') {
       const exp = el('div', 'experiments')
@@ -225,6 +231,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
 
   async function startRun(cents: number) {
     busy = true; message = ''
+    await render()
     try {
       amount = cents
       creds = await api.createRun(cents)
@@ -233,6 +240,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       available = {}
       stage = 'inbox'
       selectedTicket = 4821; selectedRef = null; leaveBehind = false; alterA = false
+      lastArtifact = null; remoteCheck = null
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not start the run.'
     } finally { busy = false; await render() }
@@ -241,6 +249,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   async function doExport() {
     if (!creds || !exportData) return
     busy = true; message = ''
+    await render()
     try {
       available = {}
       for (const t of exportData.tickets) {
@@ -255,8 +264,10 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   async function doCut() {
     if (!creds) return
     busy = true; message = ''
+    await render()
     try {
-      await api.cut(creds)
+      const result = await api.cut(creds)
+      creds.revision = result.revision
       // A cut clears remote previews only; copies already rescued into the
       // archive stay readable. On the first cut there are no rescued copies yet.
       if (stage !== 'rescued') {
@@ -266,6 +277,8 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
           }
         }
       }
+      lastArtifact = null
+      if (remoteCheck) remoteCheck = { ...remoteCheck, isCurrent: false }
       stage = stage === 'rescued' ? 'cut2' : 'cut'
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not cut access.'
@@ -275,6 +288,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   async function doRehearse() {
     if (!creds) return
     busy = true; message = ''
+    await render()
     try {
       creds = await api.reset(creds)
       exportData = await api.getExport(creds)
@@ -286,15 +300,30 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         }
       }
       stage = 'inbox'; selectedRef = null; leaveBehind = false; alterA = false
+      lastArtifact = null; remoteCheck = null
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not reset the run.'
     } finally { busy = false; await render() }
   }
 
+  function newJobId(): string {
+    return 'cap_' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')
+  }
+
   async function doSaveLinked() {
     if (!creds || !exportData) return
     busy = true; message = ''
+    await render()
+    const captureRevision = creds.revision
+    const jobId = newJobId()
+    let jobStarted = false
     try {
+      try {
+        await api.beginCapture(creds, jobId, captureRevision)
+        jobStarted = true
+      } catch {
+        jobStarted = false
+      }
       for (const t of exportData.tickets) {
         for (const ref of t.attachments) {
           const id = ref.attachmentId as AttachmentId
@@ -313,7 +342,30 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       if (alterA && available['A']) {
         available['A'] = new TextEncoder().encode(alterOneByte(new TextDecoder().decode(available['A'])))
       }
+      if (jobStarted) {
+        const baselines = new Map(manifest.map(m => [m.attachmentId, m.baseline]))
+        for (const m of manifest) {
+          const id = m.attachmentId as AttachmentId
+          const bytes = available[id]
+          const baseline = baselines.get(id) ?? null
+          let status: CaptureResultStatus = 'unresolved'
+          let digest: string | null = null
+          if (bytes) {
+            digest = await sha256(bytes)
+            status = baseline == null ? 'unverified' : digest === baseline ? 'matched' : 'differs'
+          }
+          try {
+            const recorded = await api.recordCapture(creds, jobId, captureRevision, id, status, digest)
+            if (recorded.stale) message = 'Capture was cut mid-flight. Unfinished files stay unresolved.'
+          } catch {}
+        }
+        try {
+          const finished = await api.finishCapture(creds, jobId, captureRevision)
+          if (finished.status === 'stale') message = 'Capture was cut mid-flight. Unfinished files stay unresolved.'
+        } catch {}
+      }
       stage = 'rescued'
+      lastArtifact = null; remoteCheck = null
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not save linked files.'
     } finally { busy = false; await render() }
@@ -322,6 +374,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   async function doDownload() {
     if (!creds || !exportData) return
     busy = true; message = ''
+    await render()
     try {
       const fixture = fixtureFromState()
       const refsList = refs()
@@ -336,10 +389,64 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       a.href = url; a.download = reader.filename
       document.body.append(a); a.click(); a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
+      lastArtifact = { revision: creds.revision, digest: reader.digest, filename: reader.filename }
+      remoteCheck = null
       message = `Downloaded ${reader.filename} · digest ${reader.digest.slice(0, 16)}…`
+      try {
+        await api.saveArtifact(creds, creds.revision, reader.digest, reader.html)
+      } catch {
+        // Local fallback servers may not store artifacts; the download still works.
+      }
     } catch (e) {
       message = e instanceof Error ? e.message : 'Could not build the reader.'
     } finally { busy = false; await render() }
+  }
+
+  async function doRemoteCheck() {
+    if (!creds || !lastArtifact) return
+    busy = true; message = ''
+    await render()
+    try {
+      remoteCheck = await api.runRemoteCheck(creds, lastArtifact.revision, lastArtifact.digest)
+      if (!remoteCheck) message = 'Remote check unavailable.'
+    } catch (e) {
+      remoteCheck = null
+      message = e instanceof Error && /Remote check unavailable/.test(e.message)
+        ? e.message
+        : 'Remote check unavailable: ' + (e instanceof Error ? e.message : 'could not reach runner.')
+    } finally { busy = false; await render() }
+  }
+
+  function renderRemoteCheck(check: RemoteCheck): HTMLElement {
+    const box = el('section', 'remote-check')
+    const heading = check.status === 'unavailable' ? 'Remote check unavailable' : check.label
+    box.append(el('h3', undefined, heading))
+    if (!check.isCurrent) box.append(el('p', 'historical', 'Historical run — this result belongs to an earlier revision or artifact.'))
+    const statusText = check.status === 'passed' ? 'Passed'
+      : check.status === 'failed' ? 'Failed'
+        : check.status === 'running' ? 'Running in Daytona…'
+          : 'Remote check unavailable'
+    box.append(el('p', 'status', statusText + ' · digest ' + check.artifactDigest.slice(0, 16) + '…'))
+    if (check.error) box.append(el('p', 'message', check.error))
+    if (check.checks.length) {
+      const ul = el('ul', 'checks')
+      for (const c of check.checks) {
+        ul.append(el('li', c.ok ? 'ok' : 'bad', (c.ok ? 'PASS ' : 'FAIL ') + c.name + (c.detail ? ' — ' + c.detail : '')))
+      }
+      box.append(ul)
+    }
+    if (check.attemptedRequests.length) {
+      box.append(el('p', 'message', 'Attempted external requests: ' + check.attemptedRequests.join(', ')))
+    }
+    if (check.screenshotUrl) {
+      const img = document.createElement('img')
+      img.src = check.screenshotUrl
+      img.alt = 'Fresh browser offline check screenshot'
+      img.className = 'screenshot'
+      box.append(img)
+    }
+    box.append(el('p', 'muted', 'Fresh browser offline uses browser emulation in a clean context, not sandbox-wide network isolation.'))
+    return box
   }
 
   function fixtureFromState(): Fixture {

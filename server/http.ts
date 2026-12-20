@@ -18,7 +18,7 @@ function send(res: ServerResponse, status: number, headers: Record<string, strin
 function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let raw = ''
-    req.on('data', chunk => { raw += chunk; if (raw.length > 10_000) reject(new Error('Body too large')) })
+    req.on('data', chunk => { raw += chunk; if (raw.length > 2_000_000) reject(new Error('Body too large')) })
     req.on('end', () => {
       try { resolve(raw ? JSON.parse(raw) : {}) } catch { reject(new Error('Invalid JSON')) }
     })
@@ -47,7 +47,7 @@ export function createSourceServer(store = new SourceStore()) {
           return send(res, 400, { 'content-type': 'application/json' }, JSON.stringify({ error: 'amountCents must be an integer' }))
         }
         const run = await store.createRun(amount)
-        return send(res, 201, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({ runId: run.runId, token: run.token }))
+        return send(res, 201, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({ runId: run.runId, token: run.token, revision: run.revision }))
       }
 
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'export') {
@@ -80,7 +80,70 @@ export function createSourceServer(store = new SourceStore()) {
       if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'reset') {
         const run = await store.reset(parts[2]!, token)
         if (!run) return send(res, 404, { 'content-type': 'application/json' }, JSON.stringify({ error: 'No such run or bad token' }))
-        return send(res, 201, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({ runId: run.runId, token: run.token }))
+        return send(res, 201, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({ runId: run.runId, token: run.token, revision: run.revision }))
+      }
+
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'capture') {
+        const r = store.getCapture(parts[2]!, token, url.searchParams.get('jobId') ?? '')
+        return send(res, r.status, r.headers, r.body)
+      }
+
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'state') {
+        const r = store.state(parts[2]!, token)
+        return send(res, r.status, r.headers, r.body)
+      }
+
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'remote-check') {
+        return send(res, 200, { 'content-type': 'application/json', 'cache-control': 'no-store' }, 'null')
+      }
+
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'capture' && parts.length === 4) {
+        const input = await readJson(req)
+        const r = store.beginCapture(parts[2]!, token, String(input.jobId ?? ''), Number(input.expectedRevision))
+        return send(res, r.status, r.headers, r.body)
+      }
+
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'capture' && parts[4] === 'record') {
+        const input = await readJson(req)
+        const r = store.recordCapture(
+          parts[2]!, token, String(input.jobId ?? ''), Number(input.revision),
+          String(input.attachmentId ?? ''), input.status as any, input.digest == null ? null : String(input.digest),
+        )
+        return send(res, r.status, r.headers, r.body)
+      }
+
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'capture' && parts[4] === 'finish') {
+        const input = await readJson(req)
+        const r = store.finishCapture(parts[2]!, token, String(input.jobId ?? ''), Number(input.revision))
+        return send(res, r.status, r.headers, r.body)
+      }
+
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'artifact') {
+        const input = await readJson(req)
+        const r = await store.saveArtifact(
+          parts[2]!, token, Number(input.revision), String(input.digest ?? ''), String(input.html ?? ''),
+        )
+        return send(res, r.status, r.headers, r.body)
+      }
+
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'acknowledge') {
+        const input = await readJson(req)
+        const r = await store.acknowledge(
+          parts[2]!, token, Number(input.revision), String(input.digest ?? ''), String(input.reviewerKey ?? ''),
+        )
+        return send(res, r.status, r.headers, r.body)
+      }
+
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'runs' && parts[3] === 'remote-check') {
+        const input = await readJson(req)
+        const now = Date.now()
+        return send(res, 200, { 'content-type': 'application/json', 'cache-control': 'no-store' }, JSON.stringify({
+          runId: parts[2]!, revision: Number(input.revision), artifactDigest: String(input.digest ?? ''),
+          label: 'Fresh browser offline', status: 'unavailable',
+          startedAt: now, finishedAt: now, checks: [], attemptedRequests: [],
+          error: 'Remote check unavailable: Daytona runs on the Convex deployment.',
+          sandboxId: null, screenshotUrl: null, isCurrent: true,
+        }))
       }
 
       send(res, 404, { 'content-type': 'application/json' }, JSON.stringify({ error: 'Not found' }))

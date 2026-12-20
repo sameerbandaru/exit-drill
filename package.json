@@ -9,19 +9,24 @@
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
+    "source": "tsx server/http.ts",
     "build": "tsc --noEmit && vite build",
-    "reader": "esbuild scripts/make-reader.ts --bundle --platform=node --format=esm --outfile=scripts/make-reader.mjs --log-level=warning && node scripts/make-reader.mjs"
+    "reader": "esbuild scripts/make-reader.ts --bundle --platform=node --format=esm --outfile=scripts/make-reader.mjs --log-level=warning && node scripts/make-reader.mjs",
+    "test:offline": "tsx scripts/offline-check.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@daytona/sdk": "^2.17.0",
     "convex": "^1.51.2"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
     "convex-test": "^0.0.76",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vitest": "^4.1.12"

@@ -12,3 +12,4 @@ artifacts/
 scripts/make-reader.mjs
 
 server/http.mjs
+.vercel

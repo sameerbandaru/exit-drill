@@ -2,23 +2,24 @@
 
 - **Project:** Exit Drill
 - **Event:** Build Break
-- **What it does:** Checks whether a sample support ticket export includes an intact refund agreement before a second browser tab approves recovery, and compares real files privately on-device.
-- **Live app:** not deployed
-- **Repo:** none
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **What it does:** Rehearses leaving a help desk: export fictional tickets, cut access to the demo source, capture linked files, download a portable offline reader, and inspect a Zendesk export privately on-device.
+- **Live app:** https://exit-drill-three.vercel.app
+- **Repo:** https://github.com/sameerbandaru/exit-drill
+- **Frontend:** Vercel
+- **Convex deployment:** https://exuberant-turtle-107.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, firecrawl
-- **Convex features:** schema, tables, indexes, queries, mutations, actions, realtime queries
+- **Partner stack:** convex, firecrawl, daytona
+- **Convex features:** schema, tables, indexes, queries, mutations, actions, HTTP actions, file storage, realtime queries
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-15T18:27:22Z
-- **Last updated:** 2026-12-15T19:19:19Z
+- **Last updated:** 2026-12-20T08:28:30Z
 
 ## Partner evidence
 
-- **Convex:** records drill events by hashed room and reviewer key with a room/revision index, and the browser subscribes to live updates (`convex/schema.ts`, `convex/drills.ts`, `src/sync.ts`)
-- **Firecrawl:** optional operator-gated internal action checks one fixed Zendesk help page for attachment-link wording through the Firecrawl v2 scrape API; disabled by default, tests mock the provider and no live success is saved (`convex/source.ts`, `tests/source.test.ts`)
+- **Convex:** owns per-run demo source state, exports, revocable attachments, capture jobs, artifacts, acknowledgments, and remote-check results through HTTP actions and tables (`convex/schema.ts`, `convex/demoSource.ts`, `convex/http.ts`); the earlier browser drill subscribes to live updates (`convex/drills.ts`, `src/sync.ts`)
+- **Firecrawl:** optional operator-gated internal action checks one fixed Zendesk help page for attachment-link wording through the Firecrawl v2 scrape API; a live keyed check on the dev deployment succeeded at 2026-12-20T08:02:54Z and saved the excerpt, operator mode is disabled afterward, and tests mock the provider (`convex/source.ts`, `tests/source.test.ts`)
+- **Daytona:** optional sandbox action runs the fixed Playwright offline reader check through the `@daytona/sdk` v0 namespace and stores checks, attempted requests, and a screenshot through Convex; live checks passed on the dev deployment through both the HTTP API and browser UI (`convex/remoteCheck.ts`, `convex/offlineCheckScript.ts`, `package.json`)
 
 ## Log
 
@@ -28,4 +29,34 @@ Added a synthetic agreement and its expected SHA-256 hash to distinguish missing
 
 Built the browser drill: the sample starts missing, a changed copy fails the fingerprint check, restoring the original verifies it, and a separate tab approves recovery and downloads a JSON receipt. The private comparison never attaches selected files or names to the shared drill and reports every original missing when **No copies recovered** is checked (`src/main.ts`, `src/sync.ts`, `src/personal.ts`, `scripts/smoke.cjs`, `scripts/compare.cjs`).
 
-Local Convex served two tabs in Chrome for the walkthrough. Forty automated tests passed. One Firecrawl request without a key returned HTTP 403; a later keyed attempt reserved a check for the fixed public Zendesk Help page but did not save verified evidence, and a read-only provider activity lookup did not correlate a job. No retry, purchase, or private data transfer followed; the source check is restricted to operators and visitors only view saved evidence (`convex/source.ts`, `tests/source.test.ts`, `README.md`, `RELEASE.md`). The technical work used 16 AI specialists coordinated by an AI lead; these are not human contestants. The sample workflow is not an identity or compliance check.
+Local Convex served two tabs in Chrome for the walkthrough. Seventeen automated tests passed. One Firecrawl request without a key returned HTTP 403; a later keyed attempt reserved a check for the fixed public Zendesk Help page but did not save verified evidence, and a read-only provider activity lookup did not correlate a job. No retry, purchase, or private data transfer followed; the source check is restricted to operators and visitors only view saved evidence (`convex/source.ts`, `tests/source.test.ts`, `README.md`, `RELEASE.md`). The technical work used 16 AI specialists coordinated by an AI lead; these are not human contestants. The sample workflow is not an identity or compliance check.
+
+### 2026-12-20 - 6dba53a
+
+Added the eight-ticket synthetic fixture and answer key: eight readable tickets, seven attachment references, six unique attachments, two same-name agreements with different amounts, and missing, altered, and unverified cases (`src/fixture.ts`, `tests/fixture.test.ts`). Tests cover the baseline and post-capture counts, leaving attachment A behind, and altering a copy of A by one byte.
+
+### 2026-12-20 - a6aaed5
+
+Added a portable single-file HTML reader with offline search, ticket views, text previews, downloads, manifest, digest, and unresolved list (`src/reader.ts`, `scripts/make-reader.ts`, `tests/reader.test.ts`). Added a controlled per-run demo source with token-protected attachment routes, no-store responses, cut/reset behavior, and tests for mid-capture cuts and simultaneous runs (`server/source.ts`, `server/http.ts`, `tests/source-server.test.ts`).
+
+Wired the visitor flow from refund amount and ticket inbox through export, cut access, rehearse, save linked files, second cut, and archive download, with controls to leave A behind or alter a copy of A. Added a browser flow smoke test (`src/flow.ts`, `src/demo-api.ts`, `src/main.ts`, `scripts/flow-smoke.cjs`). The new demo source runs as a standalone Node HTTP server with in-memory runs, separate from the Convex functions in `convex/`.
+
+### 2026-12-20 - 435c5cf
+
+Added a private on-device Zendesk export inspector for NDJSON and documented JSON ticket forms (`src/export-inspector.ts`, `src/private-inspector.ts`, `tests/export-inspector.test.ts`). It associates local attachment files by attachment ID, flags ambiguous filenames instead of joining by name, separates availability from integrity using an optional prior SHA-256 manifest, records malformed/unknown/omitted-comment counts, and builds a rescue list plus downloadable JSON report. The inspector runs in the browser and does not upload data.
+
+Current automated test suite: 49 tests passed (`npm test`).
+
+### 2026-12-20 - working tree
+
+Moved the demo source API into Convex HTTP actions and tables: per-run state and tokens, export/manifest/attachments, cut/reset with revision bumps, deduplicated capture jobs that reject stale results after a mid-capture cut, artifact digest storage, acknowledgment invalidation when the artifact changes, and shared state (`convex/demoSource.ts`, `convex/http.ts`, `convex/schema.ts`, `convex/fixture.ts`, `tests/demo-source.test.ts`). Updated the visitor flow and local fallback server to record capture jobs, save the downloaded artifact, and show remote-check state (`src/demo-api.ts`, `src/flow.ts`, `server/source.ts`, `server/http.ts`, `scripts/flow-smoke.cjs`).
+
+Added an optional Daytona remote check using `@daytona/sdk`: one bounded sandbox job per artifact digest runs the fixed Playwright offline script, returns checks, attempted requests, timestamps, and a screenshot through Convex, and reports "Remote check unavailable" without `DAYTONA_API_KEY` (`convex/remoteCheck.ts`, `convex/offlineCheckScript.ts`, `package.json`). Not live-verified without Daytona credentials.
+
+Hardened the private export inspector with a bounded incremental parser and Web Worker, cancellation, malformed/unknown/omitted-comment counts, wrapped ticket envelopes, and network-sentinel tests (`src/export-inspector.ts`, `src/export-worker.ts`, `src/export-worker-client.ts`, `src/private-inspector.ts`, `tests/export-parser.test.ts`). Added an offline edge-case reader check covering duplicate filenames, altered bytes, missing files, long text, and a non-Latin filename; 62 automated tests, the build, the local flow smoke, and the offline check passed (`scripts/offline-check.ts`, `tests/demo-source.test.ts`).
+
+Deployed the Convex HTTP source to the dev deployment at https://exuberant-turtle-107.convex.cloud and the Vite frontend to Vercel at https://exit-drill-three.vercel.app. Verified the live flow in Chrome through export, cut, rescue, second cut, archive download, and the "Remote check unavailable" fallback; live Convex HTTP endpoints returned runs, exports, and attachments. Configured Daytona with a working project key and switched the action to the v0 namespace used by these keys. Live remote checks passed through the Convex HTTP API and the browser UI, storing checks, attempted requests, timestamps, digest, sandbox ID, and a screenshot in Convex (`convex/remoteCheck.ts`, `convex/offlineCheckScript.ts`, `src/flow.ts`).
+
+Configured Firecrawl on the dev deployment and ran internal `source:inspect` successfully at 2026-12-20T08:02:54Z; the verified excerpt is saved and operator mode is disabled afterward (`convex/source.ts`).
+
+Published the repository at https://github.com/sameerbandaru/exit-drill with the live app and deployment evidence in `hackathon.md`.

@@ -1,66 +1,93 @@
 # Exit Drill
 
-The export says 8,000 tickets saved. A customer disputes a refund. Can you still open the agreement on ticket #4821 after losing access to the help desk?
+**Live app:** https://exit-drill-three.vercel.app
+**Convex deployment:** https://exuberant-turtle-107.convex.cloud
 
-Exit Drill tests **one synthetic attachment**. It never connects to a customer account or switches anything off.
+Exit Drill lets you rehearse leaving your help desk. Choose a refund amount, export fictional tickets, cut access to the demo source, capture linked files, and download a portable single-file reader that opens offline. You can also inspect a supported Zendesk export privately on your device.
+
+The Week 1 flow uses **Convex** for per-run demo source state, capture jobs, artifact storage, and remote-check results. A small Node server in `server/` mirrors the same HTTP API for local development without a Convex deployment.
 
 ## Run locally
 
-Use Node.js 24 and npm. From a fresh checkout, leave `VITE_CONVEX_URL` unset in both your shell and local env files. No API keys are needed.
+Use Node.js 24 and npm.
 
 ```sh
 npm ci
 npm test
 npm run build
+npm run test:offline
+```
+
+### Option A: Convex-backed source (primary path)
+
+1. Start a Convex deployment in another terminal (`npx convex dev`).
+2. Set `VITE_SOURCE_URL` to the deployment's `.convex.site` URL (HTTP actions live there, not `.convex.cloud`).
+3. Start Vite:
+
+```sh
 npm run dev -- --host 127.0.0.1 --port 8462
 ```
 
-Open [127.0.0.1:8462](http://127.0.0.1:8462/). Look for **Local tabs only**. Keep both tabs in the same browser profile and on the same origin.
+The Convex HTTP routes under `/api/` implement run creation, export, manifest, attachments, cut/reset, capture jobs, artifact storage, acknowledgment, and remote check. Demo state survives restarts in Convex; tokens stay server-side.
 
-## One-minute walkthrough
+### Option B: local Node source server (fallback)
 
-1. **0:00** Choose **Simulate disconnect**. The ticket still has a link, but the archive has no agreement.
-2. **0:15** Choose **Restore sample & retest**. The browser compares the restored bytes with the original SHA-256 fingerprint. **Read sample** shows what matched.
-3. **0:30** Choose **Open reviewer tab**, then **Approve recovery** in that tab. Return to the first tab to see the decision.
-4. **0:45** Open **Drill history** and **Download receipt**. The JSON records the expected fingerprint, state, revision and up to 50 recent events.
-
-To see a mismatch, save the sample, change a word, start a new drill, simulate disconnect and choose **Check local file**. Use synthetic files only, up to 1 MB. File contents stay in the browser.
-
-A match does not verify signatures or any other ticket. Approval requires a different tab key, not a verified person. Anyone with the room link can participate. The receipt records a browser-reported result, not an independent audit.
-
-## Optional: real Convex sync
-
-**Use an isolated environment only.** The local anonymous Convex backend binds to all network interfaces. Restrict inbound access before starting it. Vite's loopback setting does not protect Convex.
-
-In a separate PowerShell terminal at the project root:
-
-```powershell
-$env:CONVEX_AGENT_MODE = 'anonymous'
-npx convex dev
+```sh
+npm run source
+npm run dev -- --host 127.0.0.1 --port 8462
 ```
 
-Keep that process running. In `.env.local`, set `VITE_CONVEX_URL` to the local deployment URL printed by the CLI, not the dashboard or site URL. Preserve other CLI-generated entries. Restart Vite and look for **Convex sync**. Repeat the walkthrough to exercise server-backed history and approval. To return to local tabs, unset the URL and restart Vite. Rebuild if serving compiled assets.
+`npm run source` listens on `127.0.0.1:8470` by default. `VITE_SOURCE_URL` defaults to that URL. The local server keeps runs in memory; restarting it clears them. The remote Daytona check is only available on the Convex deployment.
 
-## Optional: check the public source
+## The Week 1 walkthrough
 
-The source tests mock Firecrawl. Neither the walkthrough nor a passing test proves a live scrape succeeded.
+1. Pick a refund amount. A fictional inbox opens with eight tickets (`#4821`–`#4828`), including two different agreements with the same filename.
+2. **Export tickets** saves ticket text and remote references only.
+3. **Cut access** makes fresh attachment requests fail (`410`) while the export stays readable.
+4. **Rehearse again** creates a new run with separate credentials; old links stay dead.
+5. **Save linked files** fetches files while the source is active, compares them with the manifest, and records a capture job. A cut during capture marks the job stale and leaves unfinished files unresolved.
+6. **Cut access** again and **Download archive** to get a single self-contained HTML reader. It contains no remote assets, scripts, fonts, or runtime requests; the archive embeds the case ID and digest.
+7. Optionally click **Run fresh browser offline check**. With Convex + Daytona configured, a sandbox runs a fixed Playwright test against the exact stored artifact, returns checks, attempted requests, timestamps, and a screenshot through Convex. Without `DAYTONA_API_KEY` the app shows **Remote check unavailable** and the local download still works. Results from an earlier revision/artifact are labeled historical.
+8. Use **Leave this file behind** or **Alter a copy of A by one byte** to see the analysis respond to real changes.
 
-The read-only **View Firecrawl evidence** button never spends credits. It shows only a saved timestamp and verified excerpt from the fixed Zendesk article, if one exists. The first keyed attempt was inconclusive; no excerpt was saved.
+The remote check is labeled **Fresh browser offline** because it uses Playwright browser-context offline emulation, not sandbox-wide network isolation.
 
-An authorized operator can set server-side `FIRECRAWL_API_KEY` and temporarily set `FIRECRAWL_OPERATOR_ENABLED=1` for an approved check, then use the authenticated Convex dashboard or CLI to run internal `source:inspect`. Do not enable this in a public demo. Never expose the key to Vite or use it as a command argument. The action accepts no URL or file input and only targets the fixed public article. It reuses successful results for 24 hours and reserves a 15-minute cooldown after an attempt.
+## Optional: Daytona remote check
 
-## Optional browser smoke test
+Set these Convex environment variables:
 
-With Vite running at the URL above, Google Chrome installed and Playwright available to Node, run `node scripts/smoke.cjs`. Playwright is separate from the app dependencies. For an external installation, set `NODE_PATH` to its containing `node_modules` directory first.
+- `DAYTONA_API_KEY` — Daytona project API key
+- `DAYTONA_IMAGE` — optional image with Node + Playwright/Chromium available (for example a Playwright image); if unset, Daytona's default image is tried
 
-See [release gates](RELEASE.md) before considering public access.
-## Compare real files privately
+The action uploads the stored artifact, separately supplied expected values, and the fixed check script from `convex/offlineCheckScript.ts` into a sandbox, runs it, stores the screenshot in Convex file storage, and deletes the sandbox. It uses the `@daytona/sdk` v0 namespace because project API keys in this account authenticate there. It is one bounded job per run/artifact digest; retries deduplicate passed/failed/running results, and stale completions are rejected. A live remote check passed on the dev deployment through both the API and browser UI.
 
-Use **Compare your files** to compare up to 100 original files with up to 100 copies, 50 MB combined. This tool is separate from the synthetic drill. It checks exact filenames and SHA-256 hashes in the browser. No uploaded data or filenames are added to the shared sample. A renamed file appears as missing plus extra. Close the comparison to clear its results. A saved JSON report contains filenames and hashes, so keep it private.
+Reproduce the same fixed check locally (builds an edge-case fixture with duplicate filenames, altered bytes, a missing file, long text, and a non-Latin filename):
 
-With Playwright and Chrome available as above, run `node scripts/compare.cjs` for the real-file browser check.
-If no copies survived, select the originals and check **No copies recovered**. This clears any previously selected copies. Selecting copies again unchecks it. Every original with no corresponding copy appears as missing.
+```sh
+npm run test:offline
+```
 
-### Local network note
+## Optional: Firecrawl source note
 
-For the verified Windows preview, the Convex CLI first generated a local anonymous deployment. The CLI and its backend were then stopped. The matching local backend executable was restarted with its original project database, storage, credentials and port arguments plus `--interface 127.0.0.1`. Both backend ports (3210 and 3211) and Vite (8462) were verified as loopback only. This manual process is not persistent across reboot. The default CLI may bind all interfaces on restart. Use an isolated environment for it. Never publish the generated local credentials or copy the backend command line into logs.
+`convex/source.ts` keeps an operator-gated internal action that checks one fixed public Zendesk Help article through Firecrawl for wording about ticket exports containing attachment links. It is disabled unless `FIRECRAWL_OPERATOR_ENABLED=1` and `FIRECRAWL_API_KEY` are set on the deployment. Visitors can only read saved evidence. A live keyed check on the dev deployment succeeded at 2026-12-20T08:02:54Z and saved the verified excerpt; operator mode was disabled afterward. Tests mock the provider.
+
+## Check my export privately
+
+**Check my export privately** parses a Zendesk export in a browser worker in bounded chunks, with cancellation:
+
+- Supported input: NDJSON (one ticket object per line), a JSON ticket array, or a JSON object with a `tickets` array. Wrapped ticket envelopes with `comments` attachments are also handled.
+- Limits: export up to 50 MB; optional local attachment files up to 100 files and 50 MB combined.
+- Association: by attachment ID (or an explicit manifest mapping in `inspectExport`), never by filename alone; duplicate filenames are flagged ambiguous.
+- Integrity vs availability: a prior SHA-256 manifest separates matched/differs from missing/link-only; without a prior fingerprint a new digest is only a baseline for later.
+- Unsupported records, malformed lines, and omitted comments are counted and shown. Malformed or empty input is reported as an error, never as zero missing files.
+- Nothing is uploaded. The downloadable JSON report contains filenames and hashes, so keep it private.
+
+## Tests and scripts
+
+- `npm test` — Vitest unit and Convex-function tests (including `convex-test` HTTP routes)
+- `npm run build` — TypeScript check + Vite production build
+- `npm run test:offline` — builds an edge-case reader and runs the fixed Playwright offline check in Chrome
+- `npm run reader` — generates a demo reader artifact in `artifacts/`
+- `node scripts/flow-smoke.cjs` — browser walkthrough against a running app and source server
+
+See [release gates](RELEASE.md) before public access. The sample workflow is not an identity or compliance check; a different browser key is not a verified person.

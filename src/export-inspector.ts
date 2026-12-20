@@ -28,6 +28,20 @@ export type ParseResult = {
   errors: string[]
 }
 
+export const EXPORT_LIMITS = {
+  maxBytes: 50_000_000,
+  maxLines: 250_000,
+  maxTickets: 50_000,
+  maxLineLength: 1_000_000,
+} as const
+
+export class ExportCancelledError extends Error {
+  constructor() {
+    super('Export inspection cancelled.')
+    this.name = 'ExportCancelledError'
+  }
+}
+
 type Json = Record<string, unknown>
 
 function asString(v: unknown): string | null {
@@ -53,22 +67,25 @@ function attachmentRefs(raw: unknown, ticketId: number | null): ExportAttachment
 }
 
 function ticketFromObject(obj: Json, omitted: { count: number }): ExportTicket | null {
-  const id = asNumber(obj.id)
+  // Some exports wrap the ticket and its comments in an envelope.
+  const base = obj.ticket && typeof obj.ticket === 'object' ? obj.ticket as Json : obj
+  const id = asNumber(base.id)
   if (id == null) return null
-  const subject = asString(obj.subject) ?? ''
-  const text = asString(obj.description) ?? asString(obj.text) ?? ''
+  const subject = asString(base.subject) ?? ''
+  const text = asString(base.description) ?? asString(base.text) ?? ''
+  const comments = base.comments !== undefined ? base.comments : obj.comments
   const attachments: ExportAttachmentRef[] = []
   // Top-level attachments array.
-  attachments.push(...attachmentRefs(obj.attachments, id))
+  attachments.push(...attachmentRefs(base.attachments, id))
   // Comments may carry their own attachments; if comments are omitted we say so.
-  if (Array.isArray(obj.comments)) {
-    for (const c of obj.comments) {
+  if (Array.isArray(comments)) {
+    for (const c of comments) {
       if (c && typeof c === 'object') {
         const comment = c as Json
         attachments.push(...attachmentRefs(comment.attachments, id))
       }
     }
-  } else if (obj.comments === undefined) {
+  } else if (comments === undefined) {
     omitted.count++
   }
   // Dedupe by attachment id (or filename when no id).
@@ -82,59 +99,216 @@ function ticketFromObject(obj: Json, omitted: { count: number }): ExportTicket |
   return { id, subject, text, attachments: unique }
 }
 
-export function parseExport(text: string): ParseResult {
-  const result: ParseResult = {
+export type ExportParserOptions = {
+  maxBytes?: number
+  maxLines?: number
+  maxTickets?: number
+  maxLineLength?: number
+}
+
+/**
+ * Incremental export parser. Feed decoded text chunks with push(), then call
+ * finish(). NDJSON lines are processed as they arrive; the supported JSON
+ * object/array forms are bounded and parsed at finish(). Call cancel() to stop.
+ */
+export class ExportParseSession {
+  private readonly maxBytes: number
+  private readonly maxLines: number
+  private readonly maxTickets: number
+  private readonly maxLineLength: number
+  private bytes = 0
+  private lines = 0
+  private mode: 'detect' | 'json' | 'ndjson' = 'detect'
+  private buffer = ''
+  private partial = ''
+  private cancelled = false
+  private result: ParseResult = {
     tickets: [], malformedLines: 0, unknownRecords: 0, omittedComments: 0,
     format: 'unknown', errors: [],
   }
-  const trimmed = text.trim()
-  if (!trimmed) { result.errors.push('The export is empty.'); return result }
+  private omitted = { count: 0 }
 
-  const omitted = { count: 0 }
+  constructor(options: ExportParserOptions = {}) {
+    this.maxBytes = options.maxBytes ?? EXPORT_LIMITS.maxBytes
+    this.maxLines = options.maxLines ?? EXPORT_LIMITS.maxLines
+    this.maxTickets = options.maxTickets ?? EXPORT_LIMITS.maxTickets
+    this.maxLineLength = options.maxLineLength ?? EXPORT_LIMITS.maxLineLength
+  }
 
-  // JSON object form: { tickets: [...] } or a bare array.
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(trimmed) as unknown
-      const list = Array.isArray(parsed)
-        ? parsed
-        : (parsed && typeof parsed === 'object' && Array.isArray((parsed as Json).tickets))
-          ? (parsed as Json).tickets as unknown[]
-          : null
-      if (list) {
-        result.format = 'json'
-        for (const item of list) {
-          if (!item || typeof item !== 'object') { result.unknownRecords++; continue }
-          const t = ticketFromObject(item as Json, omitted)
-          if (t) result.tickets.push(t); else result.unknownRecords++
-        }
-        result.omittedComments = omitted.count
-        return result
-      }
-      result.errors.push('JSON did not contain a tickets array.')
-      return result
-    } catch {
-      // Fall through to NDJSON attempt.
+  cancel(): void {
+    this.cancelled = true
+  }
+
+  private checkCancelled(): void {
+    if (this.cancelled) throw new ExportCancelledError()
+  }
+
+  private addTicket(ticket: ExportTicket): void {
+    this.result.tickets.push(ticket)
+    if (this.result.tickets.length > this.maxTickets) {
+      throw new Error(`Export has more than ${this.maxTickets} tickets; split it first.`)
     }
   }
 
-  // NDJSON: one JSON object per line.
-  result.format = 'ndjson'
-  const lines = trimmed.split(/\r?\n/)
-  for (const line of lines) {
+  private processObject(obj: unknown): void {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      this.result.unknownRecords++
+      return
+    }
+    const t = ticketFromObject(obj as Json, this.omitted)
+    if (t) this.addTicket(t)
+    else this.result.unknownRecords++
+  }
+
+  private processLine(line: string): void {
+    this.lines++
+    if (this.lines > this.maxLines) throw new Error(`Export has more than ${this.maxLines} lines; split it first.`)
+    if (line.length > this.maxLineLength) throw new Error('An export line is too long; split it first.')
     const s = line.trim()
-    if (!s) continue
+    if (!s) return
     let obj: unknown
-    try { obj = JSON.parse(s) } catch { result.malformedLines++; continue }
-    if (!obj || typeof obj !== 'object') { result.unknownRecords++; continue }
-    const t = ticketFromObject(obj as Json, omitted)
-    if (t) result.tickets.push(t); else result.unknownRecords++
+    try { obj = JSON.parse(s) } catch { this.result.malformedLines++; return }
+    this.processObject(obj)
   }
-  result.omittedComments = omitted.count
-  if (!result.tickets.length && result.malformedLines) {
-    result.errors.push('No tickets could be parsed; the input may not be a supported export.')
+
+  private feedNdjson(chunk: string): void {
+    this.partial += chunk
+    if (this.partial.length > this.maxLineLength) throw new Error('An export line is too long; split it first.')
+    let newline = this.partial.indexOf('\n')
+    while (newline !== -1) {
+      const line = this.partial.slice(0, newline).replace(/\r$/, '')
+      this.partial = this.partial.slice(newline + 1)
+      this.processLine(line)
+      newline = this.partial.indexOf('\n')
+    }
+    if (this.partial.length > this.maxLineLength) throw new Error('An export line is too long; split it first.')
   }
-  return result
+
+  push(chunk: string): void {
+    this.checkCancelled()
+    this.bytes += chunk.length
+    if (this.bytes > this.maxBytes) throw new Error('Export is larger than 50 MB; split it first.')
+    if (this.mode === 'json') {
+      this.buffer += chunk
+      return
+    }
+    if (this.mode === 'ndjson') {
+      this.feedNdjson(chunk)
+      return
+    }
+
+    this.buffer += chunk
+    const trimmed = this.buffer.replace(/^\s+/, '')
+    if (!trimmed) return
+    if (trimmed[0] === '[') {
+      this.mode = 'json'
+      return
+    }
+    if (trimmed[0] !== '{') {
+      this.mode = 'ndjson'
+      const pending = this.buffer
+      this.buffer = ''
+      this.feedNdjson(pending)
+      return
+    }
+    // Starts with '{': it can be NDJSON or a JSON object (possibly pretty-printed).
+    const newline = trimmed.indexOf('\n')
+    if (newline === -1) {
+      if (trimmed.length > this.maxLineLength) throw new Error('An export line is too long; split it first.')
+      return
+    }
+    const firstLine = trimmed.slice(0, newline).replace(/\r$/, '').trim()
+    let parsed: unknown = undefined
+    let valid = false
+    try { parsed = JSON.parse(firstLine); valid = true } catch {}
+    if (valid && parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray((parsed as Json).tickets)) {
+      this.mode = 'json'
+      return
+    }
+    if (firstLine === '{' || !firstLine.endsWith('}')) {
+      // Likely a pretty-printed JSON object; parse it as JSON at finish.
+      this.mode = 'json'
+      return
+    }
+    this.mode = 'ndjson'
+    const pending = this.buffer
+    this.buffer = ''
+    this.feedNdjson(pending)
+  }
+
+  finish(): ParseResult {
+    this.checkCancelled()
+    const trimmed = this.buffer.replace(/^\s+/, '')
+    if (this.mode === 'detect') {
+      if (!trimmed) {
+        this.result.errors.push('The export is empty.')
+        return this.result
+      }
+      this.mode = trimmed[0] === '[' || trimmed[0] === '{' ? 'json' : 'ndjson'
+      if (this.mode === 'ndjson') {
+        const pending = this.buffer
+        this.buffer = ''
+        this.feedNdjson(pending)
+      }
+    }
+
+    if (this.mode === 'json') {
+      const text = this.buffer.trim()
+      this.buffer = ''
+      let parsed: unknown
+      let jsonOk = false
+      try { parsed = JSON.parse(text); jsonOk = true } catch {}
+      if (jsonOk) {
+        const list = Array.isArray(parsed)
+          ? parsed
+          : (parsed && typeof parsed === 'object' && Array.isArray((parsed as Json).tickets))
+            ? (parsed as Json).tickets as unknown[]
+            : null
+        if (list) {
+          this.result.format = 'json'
+          for (const item of list) this.processObject(item)
+          this.result.omittedComments = this.omitted.count
+          return this.result
+        }
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+            (typeof (parsed as Json).id === 'number' || typeof (parsed as Json).ticket === 'object')) {
+          // A single ticket object (possibly an envelope) is valid one-line NDJSON.
+          this.result.format = 'ndjson'
+          this.processObject(parsed)
+          this.result.omittedComments = this.omitted.count
+          return this.result
+        }
+        this.result.errors.push('JSON did not contain a tickets array.')
+        this.result.omittedComments = this.omitted.count
+        return this.result
+      }
+      // Fall back to NDJSON line parsing for malformed/ambiguous input.
+      this.result.format = 'ndjson'
+      this.feedNdjson(text)
+      if (this.partial.trim()) {
+        const last = this.partial
+        this.partial = ''
+        this.processLine(last)
+      }
+    } else if (this.partial.trim()) {
+      const last = this.partial
+      this.partial = ''
+      this.processLine(last)
+    }
+
+    this.result.format = 'ndjson'
+    this.result.omittedComments = this.omitted.count
+    if (!this.result.tickets.length && this.result.malformedLines) {
+      this.result.errors.push('No tickets could be parsed; the input may not be a supported export.')
+    }
+    return this.result
+  }
+}
+
+export function parseExport(text: string, options: ExportParserOptions = {}): ParseResult {
+  const session = new ExportParseSession(options)
+  session.push(text)
+  return session.finish()
 }
 
 export type LocalFile = { name: string; size: number; hash: string }

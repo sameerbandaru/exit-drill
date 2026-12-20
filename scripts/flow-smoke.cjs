@@ -1,7 +1,7 @@
 // Browser smoke test for the visitor flow.
 // Requires: the controlled source on :8470, Vite on :8462, Playwright + Chrome.
 // Run: node scripts/flow-smoke.cjs
-const { chromium } = require('playwright')
+const { chromium } = (() => { try { return require('playwright') } catch { return require('playwright-core') } })()
 
 const APP = process.env.APP_URL || 'http://127.0.0.1:8462/'
 
@@ -11,6 +11,7 @@ async function main() {
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+  page.on('response', async r => { if (r.status() >= 400) console.log('HTTP', r.status(), r.url(), await r.text().catch(() => '')) })
 
   const waitCounts = async (substr) => {
     await page.waitForFunction(
@@ -52,6 +53,13 @@ async function main() {
   expect(afterRescue.includes('4 matched') && afterRescue.includes('1 missing') && afterRescue.includes('1 unverified'), 'rescue counts')
   expect(afterCut2.includes('4 matched') && afterCut2.includes('0 link only'), 'rescued copies survive second cut')
   expect(preview.includes('$25.00'), 'preview shows exact amount')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download archive' }).click(),
+  ])
+  expect(download.suggestedFilename().endsWith('.html'), 'downloads reader artifact')
+  await page.getByRole('button', { name: 'Run fresh browser offline check' }).click()
+  await page.getByRole('heading', { name: 'Remote check unavailable' }).waitFor({ timeout: 5000 })
   expect(errors.length === 0, 'no console errors: ' + errors.join('; '))
   console.log('OK')
   await browser.close()
