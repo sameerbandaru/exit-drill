@@ -2,7 +2,7 @@
 
 **Live app:** https://exit-drill-three.vercel.app
 **Convex deployment:** https://exuberant-turtle-107.convex.cloud
-**60-second demo:** [Watch the walkthrough](docs/demo.mp4)
+**Demo video with narration:** [Watch the walkthrough](docs/demo.mp4) · [transcript](docs/demo-script.md)
 
 Exit Drill lets you rehearse leaving your help desk. Choose a refund amount, export fictional tickets, cut access to the demo source, capture linked files, and download a portable single-file reader that opens offline. You can also inspect a supported Zendesk export privately on your device.
 
@@ -94,6 +94,7 @@ npm run test:offline
 - `npm run build` — TypeScript check + Vite production build
 - `npm run test:offline` — builds an edge-case reader and runs the fixed Playwright offline check in Chrome
 - `npm run test:narrative` — browser check for the guided rehearsal copy, source note, rescue comparison, final verdict, shareable receipt, private sample, and mobile layout (set `APP_URL` to test the live app)
+- `node scripts/demo-video.cjs` and `DEEPGRAM_API_KEY=... node scripts/demo-audio.cjs` — re-record the walkthrough and generate Deepgram Aura-2 narration into `docs/demo.mp4`
 - `npm run reader` — generates a demo reader artifact in `artifacts/`
 - `node scripts/flow-smoke.cjs` — browser walkthrough against a running app and source server
 

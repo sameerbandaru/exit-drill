@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-15T18:27:22Z
-- **Last updated:** 2026-12-20T13:20:56Z
+- **Last updated:** 2026-12-20T13:42:52Z
 
 ## Partner evidence
 
@@ -82,4 +82,4 @@ Added the Sentry browser SDK with error capture, tracing, logs, and Session Repl
 
 Surfaced the saved Firecrawl Zendesk excerpt and verification timestamp in the live app’s “Why links are not backups” note, served from Convex (`convex/http.ts`, `src/flow.ts`, `src/demo-api.ts`). Added read-only shareable verification receipts: passing or failing remote checks create a receipt ID, expose JSON at `/api/receipts/<id>` and a public HTML receipt at `/receipt/<id>` with case ID, digest, sandbox, timestamps, checks, and screenshot, and the remote-check panel offers receipt link, copy-link, and copy-proof-summary actions (`convex/schema.ts`, `convex/demoSource.ts`, `convex/http.ts`, `src/flow.ts`, `tests/demo-source.test.ts`).
 
-Recorded and committed a 60-second walkthrough at `docs/demo.mp4` (`scripts/demo-video.cjs`). Added synthetic Zendesk NDJSON/JSON/envelope fixtures with attachments and a prior manifest under `tests/fixtures/` plus fixture tests (`tests/zendesk-fixtures.test.ts`), and committed a narrative browser check (`scripts/narrative-check.cjs`, `npm run test:narrative`). Verified live: source note shows the saved Firecrawl excerpt, narrative check passed including shareable receipt page and mobile layout, `npm test` passed 67 tests, and `npm run build` passed. No fifth partner was added because none of the remaining partners fit the workflow without artificial integration or missing credentials.
+Recorded and committed a narrated walkthrough at `docs/demo.mp4` with Deepgram Aura-2 TTS narration (`scripts/demo-video.cjs`, `scripts/demo-audio.cjs`, transcript in `docs/demo-script.md`). Added synthetic Zendesk NDJSON/JSON/envelope fixtures with attachments and a prior manifest under `tests/fixtures/` plus fixture tests (`tests/zendesk-fixtures.test.ts`), and committed a narrative browser check (`scripts/narrative-check.cjs`, `npm run test:narrative`). Verified live: source note shows the saved Firecrawl excerpt, narrative check passed including shareable receipt page and mobile layout, `npm test` passed 67 tests, and `npm run build` passed. No fifth partner was added because none of the remaining partners fit the workflow without artificial integration or missing credentials.

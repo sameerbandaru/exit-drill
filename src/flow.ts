@@ -157,6 +157,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   let exportSummary: ReturnType<typeof counts> | null = null
   let sourceEvidence: SourceEvidence | null = null
   let sourceEvidenceLoaded = false
+  let privateOpen = false
 
   function baselineOf(id: AttachmentId): string | null {
     return manifest.find(m => m.attachmentId === id)?.baseline ?? null
@@ -322,9 +323,10 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     const privateBtn = el('button', 'btn secondary', 'Check my export privately')
     privateBtn.disabled = busy
     privateBtn.onclick = () => {
+      privateOpen = true
       const host = el('div', 'private-host')
       wrap.replaceChildren(host)
-      mountPrivateInspector(host, () => { stage = 'start'; void render() })
+      mountPrivateInspector(host, () => { privateOpen = false; stage = 'start'; void render() })
     }
     secondary.append(privateCopy, privateBtn)
     layout.append(secondary)
@@ -1041,7 +1043,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   void api.getSourceEvidence().then(evidence => {
     sourceEvidence = evidence
     sourceEvidenceLoaded = true
-    if (stage === 'start') void render()
+    if (stage === 'start' && !privateOpen) void render()
   }).catch(() => { sourceEvidenceLoaded = true })
 
   render()
