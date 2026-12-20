@@ -123,6 +123,15 @@ function badge(status: RefStatus): HTMLElement {
   return el('span', 'badge ' + status, STATUS_LABEL[status])
 }
 
+function downloadJson(filename: string, value: unknown): void {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url; a.download = filename
+  document.body.append(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 export function mountFlow(root: HTMLElement, apiBase: string) {
   const api = new DemoApi(apiBase)
   let stage: Stage = 'start'
@@ -141,6 +150,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
   let message = ''
   let ticketQuery = ''
   let statuses = new Map<AttachmentId, RefStatus>()
+  let originalStatuses = new Map<AttachmentId, RefStatus>()
   let lastArtifact: { revision: number; digest: string; filename: string } | null = null
   let remoteCheck: RemoteCheck | null = null
   let exportSummary: ReturnType<typeof counts> | null = null
@@ -155,6 +165,7 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
 
   async function recomputeStatuses() {
     statuses = new Map()
+    originalStatuses = new Map()
     if (!exportData) return
     for (const t of exportData.tickets) {
       for (const ref of t.attachments) {
@@ -167,6 +178,14 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
         else if (baseline == null) s = 'unverified'
         else s = (await sha256(bytes)) === baseline ? 'matched' : 'differs'
         statuses.set(id, s)
+        let original: RefStatus
+        if (ref.local != null) {
+          const localBytes = new TextEncoder().encode(ref.local)
+          original = baseline == null ? 'unverified' : (await sha256(localBytes)) === baseline ? 'matched' : 'differs'
+        } else {
+          original = ref.url ? 'link-only' : 'missing'
+        }
+        originalStatuses.set(id, original)
       }
     }
   }
@@ -324,6 +343,42 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     box.append(top)
     if (!check.isCurrent) box.append(el('p', 'historical', 'Historical run — this result belongs to an earlier revision or artifact.'))
     box.append(el('p', 'status', 'Digest ' + check.artifactDigest.slice(0, 16) + '…'))
+    const receiptActions = el('div', 'remote-actions')
+    const reportBtn = el('button', 'btn secondary', 'Download verification report')
+    reportBtn.onclick = () => {
+      downloadJson(`exit-drill-verification-${creds?.runId ?? 'run'}.json`, {
+        product: 'Exit Drill',
+        caseId: creds?.runId ?? null,
+        archive: lastArtifact?.filename ?? null,
+        revision: check.revision,
+        artifactDigest: check.artifactDigest,
+        label: check.label,
+        status: check.status,
+        startedAt: new Date(check.startedAt).toISOString(),
+        finishedAt: check.finishedAt ? new Date(check.finishedAt).toISOString() : null,
+        sandboxId: check.sandboxId,
+        checks: check.checks,
+        attemptedRequests: check.attemptedRequests,
+        screenshotUrl: check.screenshotUrl,
+        mode: 'Fresh browser offline: Playwright browser-context offline emulation, not sandbox-wide network isolation.',
+        limits: 'Synthetic sample with browser-reported results; not a real Zendesk account, identity check, or compliance verification.',
+      })
+    }
+    receiptActions.append(reportBtn)
+    box.append(receiptActions)
+    const meta = el('dl', 'receipt-meta')
+    for (const [term, value] of [
+      ['Case ID', creds?.runId ?? '—'],
+      ['Artifact digest', check.artifactDigest],
+      ['Sandbox', check.sandboxId ?? 'not recorded'],
+      ['Started', new Date(check.startedAt).toISOString()],
+      ['Finished', check.finishedAt ? new Date(check.finishedAt).toISOString() : 'still running'],
+    ]) {
+      const row = el('div')
+      row.append(el('dt', undefined, term), el('dd', undefined, value))
+      meta.append(row)
+    }
+    box.append(meta)
     if (check.error) box.append(el('p', 'message', check.error))
     if (check.checks.length) {
       const ul = el('ul', 'checks')
@@ -423,7 +478,9 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
     const scenarioCopy = el('p', 'scenario-copy')
     scenarioCopy.append(el('strong', undefined, 'Leaving a fictional help desk'), el('span', undefined, 'Ticket #4821 is a refund dispute; its signed agreement is only a remote link until you save it.'))
     const scenarioIds = el('div', 'scenario-identifiers')
-    scenarioIds.append(el('span', 'amount-chip', formatUsd(amount) + ' refund'))
+    const sourceState = el('span', 'source-state ' + (remoteLive() ? 'online' : 'offline'))
+    sourceState.append(el('span', 'source-dot'), el('span', undefined, remoteLive() ? 'Source online' : 'Source offline'))
+    scenarioIds.append(sourceState, el('span', 'amount-chip', formatUsd(amount) + ' refund'))
     const scenarioCase = el('span', 'scenario-case')
     scenarioCase.append(el('span', undefined, 'Case'), el('code', undefined, creds?.runId ?? ''))
     scenarioIds.append(scenarioCase)
@@ -638,6 +695,29 @@ export function mountFlow(root: HTMLElement, apiBase: string) {
       statusCopy.append(el('p', undefined, STATUS_HELP[status]), el('p', 'status-impact', STATUS_IMPACT[status]))
       statusNote.append(icon(status === 'matched' ? 'shield' : 'alert', 'status-icon'), statusCopy)
       panel.append(statusNote)
+      if (ref && (stage === 'rescued' || stage === 'cut2')) {
+        const original = originalStatuses.get(id) ?? 'missing'
+        const originalCopy = original === 'matched' ? 'Saved copy matches baseline.'
+          : original === 'differs' ? 'Saved copy differs from baseline.'
+            : original === 'unverified' ? 'Local copy, no historical fingerprint.'
+              : original === 'link-only' ? 'Remote link only — no saved bytes.'
+                : 'No copy in the export.'
+        const rescuedCopy = status === 'matched' ? 'Rescued copy opens and matches baseline.'
+          : status === 'differs' ? 'Rescued copy differs from baseline.'
+            : status === 'unverified' ? 'Rescued copy is present, unverified.'
+              : status === 'link-only' ? 'Still a remote link only.'
+                : 'No readable copy in the rescued archive.'
+        const compare = el('div', 'compare-panel')
+        compare.append(el('div', 'section-label', 'Original export vs rescued archive'))
+        const compareGrid = el('div', 'compare-grid')
+        const origCard = el('div', 'compare-card original ' + original)
+        origCard.append(el('span', 'compare-kicker', 'Original export'), badge(original), el('p', undefined, originalCopy))
+        const rescuedCard = el('div', 'compare-card rescued ' + status)
+        rescuedCard.append(el('span', 'compare-kicker', 'Rescued archive'), badge(status), el('p', undefined, rescuedCopy))
+        compareGrid.append(origCard, rescuedCard)
+        compare.append(compareGrid)
+        panel.append(compare)
+      }
       if (bytes) {
         const previewWrap = el('div', 'preview-wrap')
         previewWrap.append(el('div', 'section-label', 'Recovered bytes'))

@@ -5,6 +5,7 @@ import {
   EXPORT_LIMITS,
   ExportCancelledError,
   inspectExport,
+  parseExport,
   type LocalFile,
 } from './export-inspector'
 import { parseExportFile, type WorkerParseHandle } from './export-worker-client'
@@ -21,6 +22,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 
 async function hashFile(file: File): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function hashText(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
 }
 
@@ -62,9 +68,10 @@ export function mountPrivateInspector(root: HTMLElement, onBack?: () => void) {
 
   const actions = el('div', 'actions')
   const run = el('button', 'btn primary', 'Inspect export')
+  const sampleBtn = el('button', 'btn secondary', 'Try a sample export')
   const cancel = el('button', 'btn secondary', 'Cancel')
   cancel.hidden = true
-  actions.append(run, cancel)
+  actions.append(run, sampleBtn, cancel)
   const reportBtn = el('button', 'btn secondary', 'Save report')
   reportBtn.hidden = true
   const status = el('p', 'status')
@@ -80,6 +87,41 @@ export function mountPrivateInspector(root: HTMLElement, onBack?: () => void) {
   cancel.onclick = () => {
     cancelRequested = true
     activeHandle?.cancel()
+  }
+
+  sampleBtn.onclick = async () => {
+    status.textContent = 'Loading a synthetic sample…'
+    out.replaceChildren()
+    reportBtn.hidden = true
+    lastReport = null
+    sampleBtn.disabled = true
+    run.disabled = true
+    try {
+      const agreementA = 'REFUND AGREEMENT | Ticket #4821\nSynthetic record for Exit Drill\nRefund amount: $25.00\n'
+      const agreementB = 'REFUND AGREEMENT | Ticket #4822\nSynthetic record for Exit Drill\nRefund amount: $125.00\n'
+      const sample = [
+        JSON.stringify({ id: 4821, subject: 'Refund dispute', description: 'Customer asks what refund was signed off.', attachments: [{ id: 9001, file_name: 'refund-agreement.txt', content_url: 'https://support.invalid/9001' }] }),
+        JSON.stringify({ id: 4822, subject: 'Refund request', description: 'A second ticket with the same filename.', attachments: [{ id: 9002, file_name: 'refund-agreement.txt', content_url: 'https://support.invalid/9002' }] }),
+        JSON.stringify({ id: 4823, subject: 'Invoice question', description: 'No local copy exists.', attachments: [{ id: 9003, file_name: 'invoice-4823.txt', content_url: null }] }),
+      ].join('\n')
+      const parsed = parseExport(sample)
+      const hashA = await hashText(agreementA)
+      const hashB = await hashText(agreementB)
+      const localFiles: LocalFile[] = [
+        { name: '9001-refund-agreement.txt', size: agreementA.length, hash: hashA },
+        { name: '9002-refund-agreement.txt', size: agreementB.length, hash: hashB },
+      ]
+      const report = inspectExport(parsed, localFiles, { '9001': hashA, '9002': await hashText('altered baseline') })
+      lastReport = report
+      renderReport(report, out)
+      reportBtn.hidden = false
+      status.textContent = 'Sample loaded. Nothing left this browser.'
+    } catch (e) {
+      status.textContent = e instanceof Error ? e.message : 'Could not load the sample.'
+    } finally {
+      sampleBtn.disabled = false
+      run.disabled = false
+    }
   }
 
   run.onclick = async () => {
